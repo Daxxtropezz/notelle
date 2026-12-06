@@ -107,3 +107,20 @@ Collapsing the player retains its audio element or iframe and does not change en
 - Local note deletion does **not** revoke existing encrypted Vercel Blob shares; those retain their own server-validated expiry.
 - Note expiration settings are included in plaintext JSON backups, which are not automatically deleted by Dearplume.
 - Theme text colors accept six-digit hex colors. Rendering targets at least a 4.5:1 contrast ratio for page and letter text separately; this is not an accessibility certification of every UI element.
+
+## v0.2.1 provider autoplay and shared presentation settings
+
+When a recipient unlocks a note containing a YouTube soundtrack, Notelle* loads the official player as the message begins. This is now automatic (not gated behind a second Music controls click), and can send browser/IP data to YouTube at unlock. Notelle* requests playback but cannot bypass browser autoplay restrictions or YouTube restrictions. The `onAutoplayBlocked` event triggers a user-visible message to press Play. Hidden audio-only YouTube playback is not supported.
+
+The chosen picture presentation mode is a UI preference stored in the same authenticated encrypted share payload as the note and other appearance settings. Older encrypted shares without the field use the ASCII-first view. Neither presentation mode is a security barrier to recipient screenshots or downloads.
+
+## v0.2.2 photo size and QR privacy
+
+- Sharing now uses higher-resolution **compressed previews**, not original photos. Each preview has a 350k-character ceiling, galleries a 1.9M-character combined ceiling, encrypted tokens a 3M-character ceiling, and incoming share requests a 4.1MB limit. Decryption also limits compressed and expanded payload size to 2.2MB. These limits help bound bandwidth and memory use.
+- Previous releases requested the QR image from an external service, including the quick-open URL's password and access salt as a query parameter. From v0.2.2 the QR code is generated **locally**, by `qrcode.react`, with no QR API request. The private QR/link still grants access to anyone holding it, and it can be photographed or copied. Do not use it for public displays unless you intend those viewers to access the note.
+- Using the original `DEARPLUME_SHARE_SECRET` is mandatory for decrypting existing shares; this version does **not** rotate it.
+- The new dependency bounds address some advisories in the submitted December 2026 audit. Transitive Vercel Blob/OIDC advisories may remain; do not assume the audit is clean without `npm audit` against the generated lock file.
+
+## YouTube autoplay and reader behavior (v0.2.3)
+
+Browsers may block autoplay with sound even when the player is visible. On the recipient screen, Notelle asks YouTube for audible playback first, and may retry once with the video muted. Recipients must press **Enable sound** or a native player control when required. Muted video is not audible music. The official YouTube iframe remains visible (280 × 200), subject to YouTube embedding and playback rules. The reader page locks the outer document to the viewport after a note opens, while its message column is scrollable.

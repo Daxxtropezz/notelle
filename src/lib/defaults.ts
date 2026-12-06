@@ -1,16 +1,18 @@
 import type { AppSettings, ShareUnit } from "@/types/settings";
+import { DEFAULT_PICTURE_PRESENTATION, isPicturePresentation } from "./picturePresentation";
 
 export const SETTINGS_KEY = "dearplume.settings.v1";
 export const DEFAULT_SETTINGS: AppSettings = {
   localRetention: { mode: "never", value: 30, unit: "days" },
   shareRetention: { value: 24, unit: "hours" },
   typingSpeedMs: 44,
+  picturePresentation: DEFAULT_PICTURE_PRESENTATION,
   backgroundColor: "#fff4f7",
   flyingIcon: "heart",
   flyingColor: "#e889aa",
   textColor: "#513a48",
   messagePlacement: "right",
-  musicPlacement: "top-left",
+  musicPlacement: "floating-bottom-right",
 };
 export function durationMs(value: number, unit: ShareUnit | "weeks" | "months"): number {
   const multiplier = { minutes: 60_000, hours: 3_600_000, days: 86_400_000, weeks: 604_800_000, months: 2_592_000_000 }[unit];
@@ -40,12 +42,13 @@ export function loadSettings(): AppSettings {
         unit: validShareUnit ? shareRetention.unit : "hours",
       },
       typingSpeedMs: Number.isInteger(raw.typingSpeedMs) && raw.typingSpeedMs >= 10 && raw.typingSpeedMs <= 150 ? raw.typingSpeedMs : 44,
+      picturePresentation: isPicturePresentation(raw.picturePresentation) ? raw.picturePresentation : DEFAULT_PICTURE_PRESENTATION,
       backgroundColor: isHexColor(raw.backgroundColor) ? raw.backgroundColor : DEFAULT_SETTINGS.backgroundColor,
       flyingIcon: validIcon ? raw.flyingIcon : "heart",
       flyingColor: isHexColor(raw.flyingColor) ? raw.flyingColor : DEFAULT_SETTINGS.flyingColor,
       textColor: isHexColor(raw.textColor) ? raw.textColor : DEFAULT_SETTINGS.textColor,
       messagePlacement: raw.messagePlacement === "below" || raw.messagePlacement === "right" ? raw.messagePlacement : DEFAULT_SETTINGS.messagePlacement,
-      musicPlacement: raw.musicPlacement === "top-right" ? "top-left" : raw.musicPlacement === "below" || raw.musicPlacement === "top-left" ? raw.musicPlacement : DEFAULT_SETTINGS.musicPlacement,
+      musicPlacement: "floating-bottom-right",
     };
   } catch { return DEFAULT_SETTINGS; }
 }
