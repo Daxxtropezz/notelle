@@ -1,4 +1,5 @@
-// ASCII is produced locally. A separately compressed image preview is included in new encrypted links for the color reveal.
+// ASCII is produced locally. A separately compressed, higher-resolution image is included
+// in encrypted private-Blob shares for the reveal and gallery.
 export async function photoToAscii(photo: Blob): Promise<string> {
   const src = URL.createObjectURL(photo);
   try {
@@ -35,10 +36,16 @@ export async function photoToAscii(photo: Blob): Promise<string> {
 }
 
 /**
- * Create a small, raster-only image to reveal after typing finishes.
- * Full-resolution photos stay in local IndexedDB. Private shares use Blob storage, but per-image budgets still limit sharing costs.
+ * Shared links now point to a private encrypted Blob snapshot, not a multi-megabyte URL.
+ * Prior versions capped all image previews at 8k-12k characters and ~360 px, which
+ * heavily blurred full-width photo slideshows. Keep a bounded share payload here:
+ *  - up to 1280 px on the longest edge for a normal gallery
+ *  - progressively lower canvas size/quality until the requested budget fits
+ *  - a smaller budget when an uploaded MP3 accompanies the note, keeping the
+ *    full share request under the hosting platform's serverless body limit.
+ * Full-resolution originals remain in browser IndexedDB.
  */
-export async function photoToSharedPreview(photo: Blob, maxLength = 12_000): Promise<string> {
+export async function photoToSharedPreview(photo: Blob, maxLength = 220_000): Promise<string> {
   const url = URL.createObjectURL(photo);
   try {
     const image = new Image();
@@ -49,27 +56,26 @@ export async function photoToSharedPreview(photo: Blob, maxLength = 12_000): Pro
     if (!naturalWidth || !naturalHeight) throw new Error("Could not read the picture.");
 
     const canvas = document.createElement("canvas");
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) throw new Error("Image preview creation is unavailable in this browser.");
 
-    // URL fragments have practical length limits. Optimize down to a safe size.
-    for (const maxEdge of [360, 320, 280, 240, 200, 168, 144, 120, 96]) {
+    for (const maxEdge of [1280, 1100, 960, 800, 700, 600, 480, 360, 280]) {
       const scale = Math.min(1, maxEdge / Math.max(naturalWidth, naturalHeight));
       canvas.width = Math.max(1, Math.round(naturalWidth * scale));
       canvas.height = Math.max(1, Math.round(naturalHeight * scale));
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
 
-      for (const quality of [0.8, 0.68, 0.56, 0.44, 0.35]) {
-        let preview = canvas.toDataURL("image/webp", quality);
-        if (!preview.startsWith("data:image/webp;base64,")) {
-          preview = canvas.toDataURL("image/jpeg", quality);
-        }
+      for (const quality of [0.94, 0.9, 0.84, 0.78, 0.7, 0.62, 0.54]) {
+        const webp = canvas.toDataURL("image/webp", quality);
+        const preview = webp.startsWith("data:image/webp;base64,") ? webp : canvas.toDataURL("image/jpeg", quality);
         if (preview.length <= maxLength) return preview;
       }
     }
-    throw new Error("This picture could not fit in a protected link. Try a simpler picture.");
+    throw new Error("This picture is too detailed for the shared photo budget. Try a smaller photo.");
   } finally {
     URL.revokeObjectURL(url);
   }

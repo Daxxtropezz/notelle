@@ -1,4 +1,83 @@
-# Dearplume ♡
+## v0.2.10 — Preserve soundtrack on fullscreen transitions
+
+- The **Fullscreen** button changes the paper layout without intentionally pausing or resetting the mounted music player.
+- Uploaded **MP3** soundtracks keep looping via the browser's native audio element.
+- The **Spotify embed** remains mounted when the letter goes fullscreen, rather than being destroyed and re-created. Spotify may pause playback independently.
+- Notelle no longer sends a pause command to **YouTube** on entering fullscreen. However, YouTube does **not** officially support hidden audio-only playback and may pause or block playback when the player is not visible. For dependable paper-only fullscreen with continuous soundtrack, use your own licensed/uploaded MP3.
+- The right-side controls remain visually hidden in fullscreen. The reader, slideshow and existing links are unchanged.
+- No dependencies or storage migrations.
+
+## v0.2.8 — Fullscreen letter view and repeating soundtrack
+
+- **Fullscreen letter:** The opened note has a **Fullscreen** button at the top-right of the paper. It uses the browser Fullscreen API when supported, and a screen-filling fallback on other browsers. **Exit fullscreen** or **Esc** returns to the standard reader. This affects only the viewing experience, not the note, sharing link, or saved settings.
+- **Keep reading and playing:** The typing animation, ASCII reveal, and endless photo slideshow continue in fullscreen. Long text still scrolls inside the paper. Exiting fullscreen does not reset the message or soundtrack.
+- **MP3 soundtrack:** Uploaded MP3s already use native `<audio loop>` and continue playing when the visual controls are hidden in fullscreen; exit fullscreen to pause or change volume.
+- **YouTube repeat:** The official YouTube iframe player now requests single-video looping (`loop=1` with its own `playlist` ID) and also replays from the start if the API reports a video-end event. Manual Pause still works. Autoplay with sound may be blocked by the browser.
+- **Official embeds:** YouTube requires its video viewport to stay visible for supported playback. The paper-only fullscreen layout hides the dock, so reliable hidden YouTube playback cannot be guaranteed. Spotify may also pause in fullscreen.
+- **Preserved data:** No encryption, note, backup, short-link, or QR changes. No new packages or environment variables.
+
+Manual browser checks recommended: open a password-protected note, choose fullscreen, verify Esc/exit, start an MP3 or YouTube track, let it reach the end, and confirm the slideshow and letter do not reset.
+
+# Notelle* ♡
+
+## What's new in v0.2.6
+
+- **Organized reader:** The "Just for you" heading sits above the music player in a dedicated right-side rail. Show all, Replay, link expiry, the create-note action, and the footer sit below the music player.
+- **Photo-first title:** When the note uses the big slideshow above the message, its title now appears immediately above the photos, inside the letter paper. Side-by-side notes keep the title with the message.
+- **Responsive reading layout:** The paper stays the primary reading area on desktop and adapts to tablet/mobile. Long letters scroll within the message region, without making the outer recipient page scroll.
+- No sharing, encryption, or local-note data format changes.
+
+## What's new in v0.2.4
+
+- **Music controls always visible:** Removed the floating player’s *Hide controls* button. The existing provider/MP3 controls remain visible in the bottom-right dock when a shared note has music. The official YouTube video remains visible, as required by the provider.
+- **Endless photo loop in both picture modes:** **ASCII first → slideshow** starts cycling when typing finishes; **Slideshow while typing** starts immediately and continues cycling even after the last character has appeared.
+- **Reader controls preserved:** Previous/Next and Pause/Resume remain available for multi-photo messages after typing completes. Pausing is always a reader choice, not an automatic result of finishing the message.
+- **No migrations:** Existing notes, encrypted share links, photo previews, music, and retention settings continue working.
+
+## What's new in v0.2.3
+
+- **Bigger reading desk:** Unlocked notes fill the available viewport, with a larger memory slideshow and no document-level scroll in the reading view.
+- **Scroll just the letter:** Lengthy messages scroll within the white paper's text column. The pictures and outer page stay put while you read.
+- **Better YouTube startup:** Notelle first requests normal autoplay when the unlocked letter loads. If the browser blocks sound, it attempts muted autoplay and offers an **Enable sound** button. Browsers can still require a direct tap before any playback, and Notelle cannot bypass this.
+- **Compatible with your old links:** No changes to encrypted snapshots, expiration, photo quality, QR access, or storage configuration. Existing shares use the new layout when opened on the updated application.
+
+
+## v0.2.2 — Sharper shared photos, one floating soundtrack & cleanup
+
+- **Sharper photos in NEW shares:** Private encrypted Blob snapshots now support previews up to 1280 pixels on their longest edge instead of a forced ~360px/8k-character thumbnail. The browser tries high-quality WebP (JPEG fallback), then scales down only as needed to fit the per-photo byte budget. Up to 8 photos per note; originals remain in IndexedDB, and new links must be created to benefit from the upgrade.
+- **Size limits:** Shared photo previews are capped at 350,000 characters each and 1,900,000 characters combined. The encrypted share token is capped at 3,000,000 characters. The combined share request is capped at 4.1 MB, with tighter photo budgets when uploading an MP3. Notelle does not upload original photos.
+- **One floating music player:** Every recipient note now uses one bottom-right player. Removed per-note, share-dialog, and global music placement selectors. Existing music placement fields in old settings/shares remain accepted for compatibility but are ignored during playback. The official YouTube video remains visible while playing; browsers may require a tap for autoplay.
+- **Lint fixes:** Escaped JSX apostrophes and moved QR auto-unlock into a queued effect callback to avoid React's synchronous state update warning.
+- **Local QR generation:** QR codes are now generated in the browser with `qrcode.react`. Previous versions called a third-party QR service with a credential-bearing quick-open URL; use the new version when creating new QR codes and protect existing QR links.
+- **Dependency maintenance:** Raised Next.js and `eslint-config-next` to 16.5.0, `@vercel/blob` to ^2.9.0, and pinned patched `cross-spawn` / nested `minimatch` dependencies with npm overrides. A clean `npm audit` is NOT guaranteed until dependencies are reinstalled and audited locally.
+
+### Apply & verify
+
+```bash
+npm install
+npm run test:share
+npm run typecheck
+npm run lint
+npm run build
+npm audit
+```
+
+**Compatibility:** Keep your existing `DEARPLUME_SHARE_SECRET` and original private Blob credentials. Previous encrypted links and local IndexedDB notes continue working. Historical sections below describe earlier releases and may mention settings that the current version no longer exposes.
+
+---
+
+## v0.2.1 — Floating soundtrack and note-specific layouts
+
+**Per-note customization:** In **Created notes**, each card includes its own **Message**, **Music**, and **Pictures** selectors. Every note can inherit the app's default or save its own settings, which are preserved in local IndexedDB and exported/imported with JSON backups. Creating a new short share uses the note's settings as defaults. The share dialog also permits one-time overrides, with choices saved into that new encrypted link. Existing links remain unchanged.
+
+**Message and image positioning:** Select **Above message** for a larger, full-width stacked photo area. **Beside message** retains the side-by-side layout on desktop and stacks on smaller screens.
+
+**Music dock (v0.2.1 behavior):** The music player floats at the bottom-right. In v0.2.4, the extra collapse control is removed and the player stays visible. YouTube requires a visible player (minimum 200×200); Spotify and YouTube playback availability depend on their providers.
+
+**Autoplay attempt:** YouTube playback is requested when the recipient unlocks the message. Browsers may block autoplay with sound; recipients can press **Play** if needed. Music may automatically connect to YouTube after unlock, sharing browser/IP information with that provider.
+
+**Picture modes:** **ASCII first → slideshow after typing** or **slideshow while typing → continue looping after completion**. Older encrypted links still default to ASCII first.
+
 
 *A little note, a lot of heart.*
 
@@ -35,129 +114,6 @@ Instead of embedding the entire encrypted message in a URL, Dearplume stores the
 ### Architecture Diagram
 
 ![Dearplume encrypted short-link architecture](docs/dearplume-shortlink-architecture.svg)
-
-### How It Works
-
-#### 1. Local Message Creation
-
-- Users create messages with text, photos, and optional background music.
-- Original messages and attachments are stored locally in the browser using IndexedDB.
-- No registration or cloud database is required for ordinary message management.
-
-#### 2. Encrypted Share Generation
-
-- The creator selects a message to share.
-- A password, generated access salt, and expiration period are configured.
-- Only the selected message and its shareable attachments are submitted to the Next.js API.
-- The server validates and encrypts the shared content using AES-256-GCM.
-- The encrypted snapshot is stored in private Vercel Blob storage.
-- A random reference ID is generated for the short link.
-
-#### 3. Short URL Generation
-
-**Previous format:**
-
-```text
-https://dearplume.jpsmiraflores.me/s#eyJ2IjoxLCJrIjoi...
-```
-
-**Current format:**
-
-```text
-https://dearplume.jpsmiraflores.me/s#r_1794052800000_a9KpT3n...
-```
-
-The new URL contains a reference to the encrypted data rather than the complete encrypted payload.
-
-The fragment identifier (`#r_...`) is processed by the browser and used to request the corresponding encrypted share through the Next.js API.
-
-#### 4. Recipient Authentication
-
-- The recipient opens the shared URL.
-- The application requests the password and access salt.
-- The Next.js API retrieves the encrypted snapshot from private Vercel Blob storage.
-- The server validates the credentials and expiration.
-- Invalid credentials, expired links, or tampered payloads are rejected.
-- Successful authentication unlocks the read-only message.
-
-#### 5. Message Presentation
-
-After successful decryption, the recipient can experience:
-
-- ASCII art converted from the selected main picture.
-- A customizable typing animation.
-- ASCII-to-photo transitions.
-- An infinitely looping photo slideshow.
-- Optional MP3, YouTube, or Spotify background music.
-- Custom themes, accent colors, and animated backgrounds.
-
-#### 6. Expiration and Cleanup
-
-- Share expiration is validated server-side.
-- Expired links cannot be unlocked.
-- A scheduled cleanup endpoint removes expired share objects from private storage.
-- Expiration cannot prevent recipients from saving content already accessed.
-- Individual early revocation requires server-managed state.
-
-### Architecture Components
-
-| Component | Technology | Responsibility |
-|---|---|---|
-| Frontend | Next.js, React, TypeScript | Message creation and presentation |
-| Local Storage | IndexedDB | Local messages, original photos, and attachments |
-| API Layer | Next.js Route Handlers | Share creation, lookup, and authentication |
-| Encryption | AES-256-GCM | Authenticated encryption of shared data |
-| Key Derivation | PBKDF2-SHA256 | Derivation of cryptographic keys |
-| Reference ID | Random opaque identifier | Identifies stored encrypted snapshots |
-| Object Storage | Private Vercel Blob | Encrypted message and media storage |
-| Access Protection | Password and access salt | Required credentials for unlocking |
-| Expiration | Server-side validation | Rejects expired shared links |
-| Cleanup | Scheduled serverless endpoint | Deletes expired stored content |
-
-### Security Model
-
-Dearplume follows a **local-first, selective-sharing architecture**.
-
-- Ordinary message data remains in the creator's browser.
-- Only explicitly shared content is uploaded.
-- Shared snapshots are encrypted before private storage.
-- Passwords and access salts are not included in generated URLs.
-- Server-side encryption secrets are never exposed through public environment variables.
-- A short reference ID does not grant access to decrypted content.
-- Expiration is enforced when the recipient attempts to unlock a share.
-- Original full-resolution photos remain local; shared links contain compressed photo previews.
-- Legacy encrypted URLs remain supported for backward compatibility.
-
-**Architecture Pattern:** Server-Backed, Reference-Based URL Shortening with Encrypted Object Storage.
-
-**Design Goal:** Provide short, password-protected, expiring sharing links without requiring user accounts or a traditional application database.
-
-
-
-## System Architecture: Encrypted URL Shortening
-
-Dearplume implements a **server-backed, reference-based URL shortening system** using Next.js API routes, AES-256-GCM encryption, PBKDF2-SHA256 key derivation, and private Vercel Blob storage.
-
-Instead of embedding the entire encrypted message in a URL, Dearplume stores the encrypted payload privately and generates a short, random reference ID.
-
-### Architecture Diagram
-
-```mermaid
-flowchart TD
-    A["Create and save a note locally"] --> B["Choose note and sharing settings"]
-    B --> C["Next.js API receives selected note"]
-    C --> D["Encrypt note using AES-256-GCM"]
-    D --> E["Store encrypted snapshot in private Vercel Blob"]
-    E --> F["Create random short reference ID"]
-    F --> G["Send short sharing link to recipient"]
-    G --> H["Recipient opens link and enters credentials"]
-    H --> I["Next.js API retrieves encrypted snapshot"]
-    I --> J{"Credentials valid and link not expired?"}
-    J -->|Yes| K["Decrypt and show read-only note"]
-    J -->|No| L["Deny access"]
-    M["Scheduled cleanup"] --> N["Delete expired encrypted snapshots"]
-    N --> E
-```
 
 ### How It Works
 
@@ -323,6 +279,26 @@ This dependency is needed **at build time even if you only use external music li
 **Storage/privacy:** The original MP3 lives in your local browser. When you share it, the server receives its bytes over HTTPS and encrypts it with AES-256-GCM before storing it in a private Vercel Blob object. Its private pathname is inside the password-protected share token. Authorized recipients can play, download, or record decrypted audio once unlocked. The MP3 remains stored until scheduled cleanup runs; deleting the local note will not revoke an existing share. The music server key depends on `DEARPLUME_SHARE_SECRET`; rotating that secret makes existing links and music unreadable. Vercel Blob may incur storage and transfer charges. Share only audio you have permission to use.
 
 **Compatibility:** Old notes and old shared links remain readable. For old links, appearance behavior remains as it was when those links were generated, while the page's accent styling follows the shared flying color when unlocked.
+
+### Note occasion themes
+
+Each note can use its own color palette independently of other notes:
+
+| Occasion | Colors | Ideal for |
+| --- | --- | --- |
+| **Wedding** | Ivory, champagne and warm gold | Weddings, anniversaries and blessings |
+| **Confession** | Blush pink and rose | Love letters and private confessions |
+| **Friendship** | Peach and lilac | Friends, encouragement and shared memories |
+| **Thank You** | Sage green and cream | Gratitude, thank-you notes and appreciation |
+| **My colors** | Current customizable app palette | Any occasion and personal color preferences |
+
+Choose the occasion while composing a note or change it in **Created notes → This note's theme & layout**. The theme is stored with the note, included in local JSON backups, and applied to newly generated encrypted links. Existing notes without a theme and old shared links remain compatible. Your global custom colors remain available when **My colors** is selected.
+
+The share confirmation now places protected-link controls alongside a compact locally generated QR code. The View Note dialog provides a larger main-photo preview, clickable thumbnails and a scrollable letter alongside media.
+
+## Fullscreen reader (v0.2.9)
+
+Tap **Fullscreen** on a shared letter to display **only the paper**, including its slideshow and typed message. The entire music side panel is hidden until you exit fullscreen. YouTube is paused while its video is hidden to respect embed requirements, and Spotify's embed is unloaded during fullscreen. If you want music to continue while the video is hidden, attach an MP3 instead; MP3s keep looping. You can exit with **Esc** or **Exit fullscreen**.
 
 ## Features
 
@@ -497,3 +473,40 @@ Replace `YOUR_USERNAME` with your actual GitHub username and create the empty re
 - Notes and JSON backups from v0.1.8 are accepted, including the previous `photo` and `photoDataUrl` formats. Existing long and short share links still unlock.
 - The maximum encrypted shared token is now **180,000 characters** to accommodate up to 8 previews. Sharing large collections requires an available private Blob store.
 - Local JSON exports include the entire photo collection and selected main photo, and are **not encrypted**. Large collections can produce large backups.
+
+## v0.2.1 — YouTube autoplay attempt and picture presentation modes
+
+Notelle* now supports two picture behaviors in newly created protected shares.
+
+- **ASCII first, slideshow after typing (default):** the selected main photo appears as ASCII while the message types. When typing completes or the reader selects **Show all**, the color photo stack appears and rotates every 3.5 seconds until paused.
+- **Slideshow while typing, continue looping:** the selected main photo is shown in color immediately, without an ASCII phase. Attached photos advance every 2.3 seconds while the message is typing and continue cycling after the message finishes. The reader can pause, resume, move between photos, or replay the message.
+
+To change the default, open **Settings → Default picture presentation**. To choose separately for each protected link, open **Share → Picture presentation**. Each new share stores its chosen presentation in the encrypted snapshot; earlier links still use the ASCII-first behavior.
+
+### YouTube playback when a note opens
+
+The recipient's YouTube player now mounts automatically when the note is unlocked (including QR quick-open links), even if the music controls were previously collapsed. The official YouTube IFrame Player API attempts to start playback as the typing animation begins. **Autoplay with sound is not guaranteed**: the browser, YouTube, or the selected video may reject it. In that case Notelle* displays a message asking the reader to press **Play**. The official YouTube video must remain visible and may not be replaced with a hidden audio-only stream.
+
+Spotify continues using its official embed; preview/full-track availability is controlled by Spotify. Existing MP3 playback is unchanged. No new environment variables or third-party dependencies were added.
+
+
+### v0.2.2 hotfix: local dependency verification
+
+The v0.2.2 hotfix corrects the TypeScript `musicPlacement` inference error and adds a scoped npm override for the `@vercel/cli-config` Zod dependency. After applying the patch, reinstall dependencies and confirm the resolved Zod version:
+
+```bash
+npm install
+npm ls zod
+npm audit
+npm run test:share
+npm run typecheck
+npm run lint
+npm run build
+```
+
+Do not apply `npm audit fix --force` to resolve the Zod warning: npm currently proposes downgrading Vercel Blob. If the scoped override still fails or the audit remains high, inspect `npm explain zod` and `npm ls @vercel/cli-config @vercel/oidc @vercel/blob` and review Vercel's upstream fix.
+
+
+### Big-slideshow focus carousel (v0.2.11)
+
+Selecting **Big slideshow above the message** presents one full, sharp photo in the center with the previous and next photos softly blurred on either side. The carousel loops during the supported picture modes, and its Previous, Next, Pause, and Resume buttons still work. The picture-to-the-left layout keeps the original scrapbook stack. New shared links do not need a new encryption format.

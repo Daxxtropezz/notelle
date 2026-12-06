@@ -9,6 +9,11 @@ type Props = { music: ExternalMusic; compact?: boolean; autoStart?: boolean };
 type YouTubePlayer = {
   playVideo(): void;
   pauseVideo(): void;
+  seekTo(seconds: number, allowSeekAhead: boolean): void;
+  mute(): void;
+  unMute(): void;
+  isMuted(): boolean;
+  getPlayerState(): number;
   setVolume(volume: number): void;
   destroy(): void;
 };
@@ -21,6 +26,7 @@ type YouTubeAPI = {
     events: {
       onReady: (event: { target: YouTubePlayer }) => void;
       onStateChange: (event: { data: number }) => void;
+      onAutoplayBlocked?: (event?: { target?: YouTubePlayer }) => void;
       onError: () => void;
     };
   }) => YouTubePlayer;
@@ -60,11 +66,19 @@ export default function ExternalMusicPlayer({ music, compact = false, autoStart 
   const [playing, setPlaying] = useState(false);
   const [volume, setVolume] = useState(50);
   const [playerError, setPlayerError] = useState("");
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [playingMuted, setPlayingMuted] = useState(false);
   const hostRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YouTubePlayer | null>(null);
   const observerRef = useRef<IntersectionObserver | null>(null);
+  const mutedRetryRef = useRef(false);
+  const retryTimerRef = useRef<number | null>(null);
   const provider = externalMusicLabel(music);
+
+  // Fullscreen does not destroy or re-create the player. Native MP3 playback
+  // is independent; third-party embeds may pause themselves when obscured.
+  // We avoid programmatically resetting or pausing on the layout transition.
 
   useEffect(() => {
     if (!loaded || music.provider !== "youtube") return;
@@ -73,27 +87,72 @@ export default function ExternalMusicPlayer({ music, compact = false, autoStart 
       if (cancelled || !hostRef.current) return;
       const player = new api.Player(hostRef.current, {
         width: "280", height: "200", videoId: music.id,
-        playerVars: { playsinline: 1, controls: 1, rel: 0, origin: window.location.origin },
+        // YouTube requires a playlist containing this video ID to loop one video.
+        playerVars: { playsinline: 1, controls: 1, rel: 0, autoplay: autoStart ? 1 : 0, loop: 1, playlist: music.id, origin: window.location.origin },
         events: {
           onReady: ({ target }) => {
             if (cancelled) return;
             target.setVolume(volume);
             setReady(true);
-            // YouTube only permits auto playback when over half the player is
-            // visible. A browser can still block playback with sound.
+            // Ask YouTube to begin only when visible. A browser may reject sound
+            // autoplay. In that case the onAutoplayBlocked handler tries muted
+            // playback instead and waits for the reader to enable sound.
+            if (!autoStart) return;
+            const attemptPlayback = () => {
+              target.playVideo();
+              if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
+              // Some browsers silently refuse autoplay without emitting
+              // onAutoplayBlocked. Check once, then retry muted if needed.
+              retryTimerRef.current = window.setTimeout(() => {
+                if (cancelled || mutedRetryRef.current || target.getPlayerState() === 1) return;
+                mutedRetryRef.current = true;
+                target.mute();
+                setPlayingMuted(true);
+                setAutoplayBlocked(true);
+                target.playVideo();
+              }, 1700);
+            };
             const iframe = containerRef.current?.querySelector("iframe");
             if (iframe && typeof IntersectionObserver !== "undefined") {
               const observer = new IntersectionObserver((entries) => {
                 if (entries.some((entry) => entry.intersectionRatio > 0.5)) {
                   observer.disconnect();
-                  target.playVideo();
+                  observerRef.current = null;
+                  attemptPlayback();
                 }
               }, { threshold: [0.51] });
               observerRef.current = observer;
               observer.observe(iframe);
+            } else {
+              attemptPlayback();
             }
           },
-          onStateChange: ({ data }) => { if (!cancelled) setPlaying(data === 1); },
+          onStateChange: ({ data }) => {
+            if (cancelled) return;
+            // Loop the same song even if the player ignores loop=1 at the end.
+            // A user's manual Pause remains respected because it is not an ended state.
+            if (data === 0) {
+              const current = playerRef.current;
+              current?.seekTo(0, true);
+              current?.playVideo();
+              return;
+            }
+            setPlaying(data === 1);
+            if (data === 1 && !playerRef.current?.isMuted()) setAutoplayBlocked(false);
+          },
+          onAutoplayBlocked: (event) => {
+            if (cancelled) return;
+            setAutoplayBlocked(true);
+            // Chrome allows muted autoplay on many devices even when audio is
+            // denied. Try it only once to avoid a retry loop.
+            const activePlayer = event?.target || playerRef.current;
+            if (!mutedRetryRef.current && autoStart && activePlayer) {
+              mutedRetryRef.current = true;
+              activePlayer.mute();
+              setPlayingMuted(true);
+              activePlayer.playVideo();
+            }
+          },
           onError: () => { if (!cancelled) setPlayerError("This video cannot play here. Try Open on YouTube."); },
         },
       });
@@ -103,6 +162,9 @@ export default function ExternalMusicPlayer({ music, compact = false, autoStart 
       cancelled = true;
       observerRef.current?.disconnect();
       observerRef.current = null;
+      if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+      mutedRetryRef.current = false;
       playerRef.current?.destroy();
       playerRef.current = null;
     };
@@ -113,11 +175,33 @@ export default function ExternalMusicPlayer({ music, compact = false, autoStart 
   function togglePlayback() {
     const player = playerRef.current;
     if (!player || !ready) return;
-    if (playing) player.pauseVideo(); else player.playVideo();
+    if (playing) player.pauseVideo(); else {
+      // Direct interaction permits us to request audible playback again.
+      player.unMute();
+      setPlayingMuted(false);
+      setAutoplayBlocked(false);
+      player.playVideo();
+    }
   }
   function changeVolume(next: number) {
     setVolume(next);
+    if (next > 0 && playerRef.current?.isMuted()) {
+      playerRef.current.unMute();
+      setPlayingMuted(false);
+      setAutoplayBlocked(false);
+    }
     playerRef.current?.setVolume(next);
+  }
+  function enableSound() {
+    const player = playerRef.current;
+    if (!player) return;
+    player.unMute();
+    const audibleVolume = volume || 50;
+    player.setVolume(audibleVolume);
+    setVolume(audibleVolume);
+    player.playVideo();
+    setPlayingMuted(false);
+    setAutoplayBlocked(false);
   }
 
   return (
@@ -142,7 +226,15 @@ export default function ExternalMusicPlayer({ music, compact = false, autoStart 
           </div>
           <div className="youtube-small-viewport" ref={containerRef} aria-label="YouTube video player"><div ref={hostRef} /></div>
           {playerError && <p className="external-music-hint" role="alert">{playerError}</p>}
-          <p className="external-music-hint">YouTube requires a visible video player. Its playback may need a tap on the video.</p>
+          {(playingMuted || autoplayBlocked) && (
+            <div className="external-music-hint autoplay-notice" role="status">
+              <p>{playingMuted ? "YouTube started muted because your browser blocked sound autoplay." : "Your browser blocked autoplay. You may need to press Play inside the video."}</p>
+              <button className="button secondary mini enable-music-sound" type="button" onClick={enableSound} disabled={!ready}>
+                <Volume2 size={15} /> Enable sound
+              </button>
+            </div>
+          )}
+          <p className="external-music-hint">YouTube loops the same song until paused. Starting with sound still depends on your browser settings.</p>
         </div>
       ) : (
         <div className="external-music-body">

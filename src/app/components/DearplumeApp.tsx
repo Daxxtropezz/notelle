@@ -1,15 +1,15 @@
 /* eslint-disable @next/next/no-img-element */
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ChangeEvent, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent, type DragEvent, type FormEvent } from "react";
 import { ArrowLeft, BookHeart, Check, ChevronRight, Clock3, Copy, Download, Eye, FileDown, Flower2, Heart, ImagePlus, Music2, KeyRound, LockKeyhole, Pencil, Plus, RefreshCcw, Send, Settings2, ShieldCheck, Sparkles, Trash2, Upload, WandSparkles, X } from "lucide-react";
 import FlyingBackground, { DECORATIONS } from "./FlyingBackground";
 import ExternalMusicPlayer from "./ExternalMusicPlayer";
 import { externalMusicLabel, originalMusicUrl, parseExternalMusicLink } from "@/lib/externalMusic";
 import Modal from "./Modal";
-import { messagePhotos, selectedMainPhoto, MAX_NOTE_PHOTOS, MAX_LOCAL_PHOTO_BYTES, MAX_TOTAL_LOCAL_PHOTO_BYTES, type Message, type MessagePhoto } from "@/types/message";
+import { messagePhotos, selectedMainPhoto, resolvedNotePresentation, MAX_NOTE_PHOTOS, MAX_LOCAL_PHOTO_BYTES, MAX_TOTAL_LOCAL_PHOTO_BYTES, type Message, type MessagePhoto, type NotePresentation } from "@/types/message";
 import type { SharedCredentials } from "@/types/share";
-import type { AppSettings, FlyingIconName, ShareUnit } from "@/types/settings";
+import type { AppSettings, FlyingIconName, ShareUnit, SharedAppearance } from "@/types/settings";
 import { FLYING_ICONS } from "@/types/settings";
 import { DEFAULT_SETTINGS, SETTINGS_KEY, durationMs, formatDate, loadSettings, saveSettings } from "@/lib/defaults";
 import { clearMessages, exportBackup, importBackup, listMessages, purgeExpiredMessages, putMessage, removeMessage } from "@/lib/localMessages";
@@ -17,6 +17,10 @@ import { photoToAscii, photoToSharedPreview } from "@/lib/ascii";
 import { downloadText } from "@/lib/download";
 import { shareToMarkdown } from "@/lib/shareMarkdown";
 import { COLOR_PRESETS, themeStyle } from "@/lib/theme";
+import { NOTE_THEMES, getNoteTheme, noteThemeVars, type NoteTheme } from "@/lib/noteThemes";
+import { buildQuickShareUrl } from "@/lib/quickShare";
+import { QRCodeSVG } from "qrcode.react";
+import type { PicturePresentation } from "@/lib/picturePresentation";
 import { buildNoteExpiration, noteExpiresAt, type ExpirationChoice } from "@/lib/noteExpiration";
 import type { LocalUnit } from "@/types/settings";
 
@@ -41,11 +45,14 @@ export default function DearplumeApp() {
   const [loaded, setLoaded] = useState(false);
   const [photoUrls, setPhotoUrls] = useState<Record<string, Record<string, string>>>({});
   const [draftTitle, setDraftTitle] = useState("");
+  const [draftTheme, setDraftTheme] = useState<NoteTheme | undefined>(undefined);
+  const [modalPhotoId, setModalPhotoId] = useState<string | null>(null);
   const [draftMessage, setDraftMessage] = useState("");
   const [draftExpiryChoice, setDraftExpiryChoice] = useState<ExpirationChoice>("default");
   const [draftExpiryValue, setDraftExpiryValue] = useState(30);
   const [draftExpiryUnit, setDraftExpiryUnit] = useState<LocalUnit>("days");
   const [draftPhotos, setDraftPhotos] = useState<MessagePhoto[]>([]);
+  const [draftPresentation, setDraftPresentation] = useState<NotePresentation>({});
   const [draftMainPhotoId, setDraftMainPhotoId] = useState("");
   const [draftMusic, setDraftMusic] = useState<File | null | undefined>(undefined);
   const [draftMusicLink, setDraftMusicLink] = useState("");
@@ -65,9 +72,13 @@ export default function DearplumeApp() {
   const [shareSalt, setShareSalt] = useState("");
   const [shareValue, setShareValue] = useState(24);
   const [shareUnit, setShareUnit] = useState<ShareUnit>("hours");
+  const [sharePicturePresentation, setSharePicturePresentation] = useState<PicturePresentation>("ascii-then-slideshow");
+  const [shareMessagePlacement, setShareMessagePlacement] = useState<AppSettings["messagePlacement"]>("right");
   const [credentials, setCredentials] = useState<SharedCredentials | null>(null);
   const [shareError, setShareError] = useState("");
   const [asciiPreview, setAsciiPreview] = useState("");
+  const [isDraggingPhotos, setIsDraggingPhotos] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   const reload = useCallback(async () => { setNotes(await listMessages()); }, []);
 
@@ -145,7 +156,7 @@ export default function DearplumeApp() {
   const openNote = notes.find((note) => note.id === openId);
   const shareNote = notes.find((note) => note.id === shareId);
   const editingNote = notes.find((note) => note.id === editingId);
-  const appearance = useMemo(() => ({ backgroundColor: settings.backgroundColor, flyingColor: settings.flyingColor, flyingIcon: settings.flyingIcon, typingSpeedMs: settings.typingSpeedMs, textColor: settings.textColor, messagePlacement: settings.messagePlacement, musicPlacement: settings.musicPlacement }), [settings]);
+  const appearance = useMemo<SharedAppearance>(() => ({ backgroundColor: settings.backgroundColor, flyingColor: settings.flyingColor, flyingIcon: settings.flyingIcon, typingSpeedMs: settings.typingSpeedMs, picturePresentation: settings.picturePresentation, textColor: settings.textColor, messagePlacement: settings.messagePlacement, musicPlacement: "floating-bottom-right" }), [settings]);
   const draftMainPhoto = draftPhotos.find((item) => item.id === draftMainPhotoId) || draftPhotos[0];
   const previewUrl = draftMainPhoto ? draftPhotoUrls[draftMainPhoto.id] || "" : "";
   const notePhotoUrl = (note: Message) => {
@@ -154,9 +165,9 @@ export default function DearplumeApp() {
   };
   const musicPreviewUrl = draftMusic === null ? "" : draftMusicUrl || (editingId ? musicUrls[editingId] : "");
 
-  function resetComposer() { setEditingId(null); setDraftTitle(""); setDraftMessage(""); setDraftExpiryChoice("default"); setDraftExpiryValue(30); setDraftExpiryUnit("days"); setDraftPhotos([]); setDraftMainPhotoId(""); setDraftMusic(undefined); setDraftMusicLink(""); setMusicMode("link"); }
+  function resetComposer() { setEditingId(null); setDraftTitle(""); setDraftMessage(""); setDraftTheme(undefined); setDraftExpiryChoice("default"); setDraftExpiryValue(30); setDraftExpiryUnit("days"); setDraftPhotos([]); setDraftMainPhotoId(""); setDraftPresentation({}); setDraftMusic(undefined); setDraftMusicLink(""); setMusicMode("link"); }
   function startEditing(note: Message) {
-    setEditingId(note.id); setDraftTitle(note.title); setDraftMessage(note.message); setDraftExpiryChoice(note.localExpiration?.mode ?? "default"); setDraftExpiryValue(note.localExpiration?.mode === "after" ? note.localExpiration.value : 30); setDraftExpiryUnit(note.localExpiration?.mode === "after" ? note.localExpiration.unit : "days"); setDraftPhotos(messagePhotos(note)); setDraftMainPhotoId(selectedMainPhoto(note)?.id || ""); setDraftMusic(undefined); setDraftMusicLink(note.musicLink || ""); setMusicMode(note.music && !note.musicLink ? "mp3" : "link"); setOpenId(null); setTab("compose");
+    setEditingId(note.id); setDraftTitle(note.title); setDraftMessage(note.message); setDraftTheme(note.theme); setDraftExpiryChoice(note.localExpiration?.mode ?? "default"); setDraftExpiryValue(note.localExpiration?.mode === "after" ? note.localExpiration.value : 30); setDraftExpiryUnit(note.localExpiration?.mode === "after" ? note.localExpiration.unit : "days"); setDraftPhotos(messagePhotos(note)); setDraftMainPhotoId(selectedMainPhoto(note)?.id || ""); setDraftPresentation(note.presentation ?? {}); setDraftMusic(undefined); setDraftMusicLink(note.musicLink || ""); setMusicMode(note.music && !note.musicLink ? "mp3" : "link"); setOpenId(null); setTab("compose");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   async function saveNote(event: FormEvent<HTMLFormElement>) {
@@ -171,17 +182,15 @@ export default function DearplumeApp() {
     try {
       const now = getNoteSaveTimestamp();
       const localExpiration = buildNoteExpiration(draftExpiryChoice, draftExpiryValue, draftExpiryUnit, now, editingNote?.localExpiration);
-      await putMessage({ id: editingId || crypto.randomUUID(), title, message, createdAt: editingNote?.createdAt || now, updatedAt: now, ...(localExpiration ? { localExpiration } : {}), photos: draftPhotos, mainPhotoId: draftMainPhoto?.id,
-        music: musicMode === "mp3" ? (draftMusic === undefined ? editingNote?.music : draftMusic || undefined) : undefined,
+      await putMessage({ id: editingId || crypto.randomUUID(), title, message, ...(draftTheme ? { theme: draftTheme } : {}), createdAt: editingNote?.createdAt || now, updatedAt: now, ...(localExpiration ? { localExpiration } : {}), photos: draftPhotos, mainPhotoId: draftMainPhoto?.id,
+        presentation: Object.keys(draftPresentation).length ? { messagePlacement: draftPresentation.messagePlacement, picturePresentation: draftPresentation.picturePresentation } : undefined, music: musicMode === "mp3" ? (draftMusic === undefined ? editingNote?.music : draftMusic || undefined) : undefined,
         musicName: musicMode === "mp3" ? (draftMusic === undefined ? editingNote?.musicName : draftMusic?.name) : undefined,
         musicLink: parsedMusic ? originalMusicUrl(parsedMusic) : undefined });
       await purgeExpiredMessages(settings); await reload(); resetComposer(); setTab("created"); setFeedback(editingId ? "Your note was updated." : "A new little note was saved on this device.");
     } catch { setFeedback("Could not save. Check your browser storage space."); }
     finally { setBusy(false); }
   }
-  function onPhotoChange(event: ChangeEvent<HTMLInputElement>) {
-    const files = [...(event.target.files || [])];
-    event.target.value = "";
+  function addPhotos(files: File[]) {
     if (!files.length) return;
     if (files.some((file) => !/^image\/(png|jpeg|webp|gif)$/.test(file.type))) return setFeedback("Choose JPG, PNG, WebP, or GIF pictures.");
     if (files.some((file) => file.size > MAX_LOCAL_PHOTO_BYTES)) return setFeedback("Each picture must be smaller than 6 MB.");
@@ -189,7 +198,25 @@ export default function DearplumeApp() {
     if (files.reduce((sum, file) => sum + file.size, 0) + draftPhotos.reduce((sum, photo) => sum + photo.blob.size, 0) > MAX_TOTAL_LOCAL_PHOTO_BYTES) return setFeedback("Pictures in a note must total no more than 24 MB.");
     const fresh = files.map((file) => ({ id: crypto.randomUUID(), blob: file, name: file.name }));
     setDraftPhotos((current) => [...current, ...fresh]);
-    if (!draftPhotos.length) setDraftMainPhotoId(fresh[0].id);
+    setDraftMainPhotoId((current) => current || fresh[0]?.id || "");
+  }
+  function onPhotoChange(event: ChangeEvent<HTMLInputElement>) {
+    const files = [...(event.target.files || [])];
+    event.target.value = "";
+    addPhotos(files);
+  }
+  function onPhotoDragOver(event: DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    setIsDraggingPhotos(true);
+  }
+  function onPhotoDragLeave(event: DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    setIsDraggingPhotos(false);
+  }
+  function onPhotoDrop(event: DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    setIsDraggingPhotos(false);
+    addPhotos([...(event.dataTransfer.files || [])]);
   }
   function removeDraftPhoto(id: string) {
     const remaining = draftPhotos.filter((item) => item.id !== id);
@@ -221,8 +248,35 @@ export default function DearplumeApp() {
     } catch { setFeedback("Could not update local storage."); }
     finally { setConfirmAction(null); }
   }
+  async function updateNotePresentation(note: Message, key: keyof NotePresentation, value: string) {
+    const presentation: NotePresentation = { ...note.presentation };
+    if (value === "default") delete presentation[key];
+    else if (key === "messagePlacement" && (value === "below" || value === "right")) presentation.messagePlacement = value;
+    else if (key === "picturePresentation" && (value === "ascii-then-slideshow" || value === "slideshow-while-typing")) presentation.picturePresentation = value;
+    else return;
+    try {
+      await putMessage({ ...note, presentation: Object.keys(presentation).length ? presentation : undefined });
+      await reload();
+      setFeedback("This note's presentation preferences were saved.");
+    } catch { setFeedback("Could not save this note's presentation preferences."); }
+  }
+  async function updateNoteTheme(note: Message, value: string) {
+    const theme = value === "default" ? undefined : NOTE_THEMES.find((item) => item.id === value)?.id;
+    if (value !== "default" && !theme) return;
+    try {
+      await putMessage({ ...note, theme });
+      await reload();
+      setFeedback("This note's occasion colors were updated.");
+    } catch { setFeedback("Could not save the occasion colors for this note."); }
+  }
+  function showNote(note: Message) {
+    setModalPhotoId(null);
+    setOpenId(note.id);
+  }
   function openShare(note: Message) {
-    setOpenId(null); setShareId(note.id); setSharePassword(""); setShareSalt(randomString(16)); setShareValue(settings.shareRetention.value); setShareUnit(settings.shareRetention.unit);
+    setOpenId(null); setShareId(note.id); setSharePassword(""); setShareSalt(randomString(16)); setShareValue(settings.shareRetention.value); setShareUnit(settings.shareRetention.unit); const preset = resolvedNotePresentation(note, settings);
+    setSharePicturePresentation(preset.picturePresentation);
+    setShareMessagePlacement(preset.messagePlacement);
     setCredentials(null); setShareError(""); setAsciiPreview("");
   }
   async function generateShare() {
@@ -234,16 +288,22 @@ export default function DearplumeApp() {
       const gallery = messagePhotos(shareNote);
       const mainPhoto = selectedMainPhoto(shareNote);
       const asciiArt = mainPhoto ? await photoToAscii(mainPhoto.blob) : "";
-      const photos = gallery.length ? await Promise.all(gallery.map((photo) => photoToSharedPreview(photo.blob, gallery.length > 1 ? 8_000 : 12_000))) : undefined;
+      // New shares are stored in private Blob, so the slideshow can use much sharper
+      // photos than the old 8k/12k URL-era thumbnail cap. Keep extra room for MP3s.
+      const includesMp3 = Boolean(shareNote.music && !shareNote.musicLink);
+      const photoBudget = gallery.length === 1 ? (includesMp3 ? 160_000 : 340_000) : (includesMp3 ? 110_000 : 220_000);
+      const photos = gallery.length ? await Promise.all(gallery.map((photo) => photoToSharedPreview(photo.blob, photoBudget))) : undefined;
       const mainPhotoIndex = gallery.length ? gallery.findIndex((photo) => photo.id === mainPhoto?.id) : undefined;
       const musicDataUrl = shareNote.music && !shareNote.musicLink ? await blobToAudioDataUrl(shareNote.music) : undefined;
       const externalMusic = shareNote.musicLink ? parseExternalMusicLink(shareNote.musicLink) : null;
       if (shareNote.musicLink && !externalMusic) throw new Error("The saved music link is invalid. Edit the note and paste a new link.");
       setAsciiPreview(asciiArt);
-      const response = await fetch("/api/message-share", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", referrerPolicy: "no-referrer", body: JSON.stringify({ action: "create", note: { title: shareNote.title, message: shareNote.message, asciiArt, ...(photos ? { photos, mainPhotoIndex } : {}), ...(externalMusic ? { externalMusic } : {}) }, ...(musicDataUrl ? { musicDataUrl, musicName: shareNote.musicName || "Attached music.mp3" } : {}), appearance, duration: { value: shareValue, unit: shareUnit }, password: sharePassword, accessSalt: shareSalt }) });
+      const response = await fetch("/api/message-share", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", referrerPolicy: "no-referrer", body: JSON.stringify({ action: "create", note: { title: shareNote.title, message: shareNote.message, ...(shareNote.theme ? { theme: shareNote.theme } : {}), asciiArt, ...(photos ? { photos, mainPhotoIndex } : {}), ...(externalMusic ? { externalMusic } : {}) }, ...(musicDataUrl ? { musicDataUrl, musicName: shareNote.musicName || "Attached music.mp3" } : {}), appearance: { ...appearance, ...(getNoteTheme(shareNote.theme) ? { backgroundColor: getNoteTheme(shareNote.theme)!.backgroundColor, flyingColor: getNoteTheme(shareNote.theme)!.flyingColor, textColor: getNoteTheme(shareNote.theme)!.textColor } : {}), picturePresentation: sharePicturePresentation, messagePlacement: shareMessagePlacement, musicPlacement: "floating-bottom-right" }, duration: { value: shareValue, unit: shareUnit }, password: sharePassword, accessSalt: shareSalt }) });
       const result: { id?: string; expiresAt?: number; error?: string } = await response.json();
       if (!response.ok || !result.id || !result.expiresAt) throw new Error(result.error || "Could not generate short share link.");
-      const data = { url: `${window.location.origin}/s#${result.id}`, password: sharePassword, accessSalt: shareSalt, expiresAt: result.expiresAt, title: shareNote.title };
+      const url = `${window.location.origin}/s#${result.id}`;
+      const quickUrl = buildQuickShareUrl(window.location.origin, result.id, sharePassword, shareSalt);
+      const data = { url, quickUrl, password: sharePassword, accessSalt: shareSalt, expiresAt: result.expiresAt, title: shareNote.title };
       setCredentials(data);
       try { await navigator.clipboard.writeText(data.url); setFeedback("Protected link generated and copied."); }
       catch { setFeedback("Link generated. Use Copy link to copy it."); }
@@ -255,7 +315,7 @@ export default function DearplumeApp() {
     catch { setFeedback("Clipboard unavailable. Open this site over HTTPS or localhost."); }
   }
   async function backup() {
-    try { setBusy(true); const data = await exportBackup(notes); downloadText(data, `dearplume-backup-${new Date().toISOString().slice(0, 10)}.json`, "application/json"); setFeedback("Private backup downloaded. Keep it safe."); }
+    try { setBusy(true); const data = await exportBackup(notes); downloadText(data, `notelle-backup-${new Date().toISOString().slice(0, 10)}.json`, "application/json"); setFeedback("Private backup downloaded. Keep it safe."); }
     catch { setFeedback("Could not export your notes."); }
     finally { setBusy(false); }
   }
@@ -280,14 +340,14 @@ export default function DearplumeApp() {
       <FlyingBackground appearance={appearance} />
       <div className="site-inner">
         <header className="site-header">
-          <div className="brand-group"><div className="logo-mark"><Flower2 size={27} strokeWidth={1.75} /></div><div><div className="brand-title">dearplume<span>✳</span></div><div className="brand-sub">words that feel like a warm hug</div></div></div>
+          <div className="brand-group"><div className="logo-mark"><Flower2 size={27} strokeWidth={1.75} /></div><div><div className="brand-title">notelle<span>✳</span></div><div className="brand-sub">little notes, meaningful moments</div></div></div>
           <span className="private-indicator"><LockKeyhole size={14} /> Private on your device</span>
         </header>
 
         <section className="intro-section">
           <div className="small-sticker"><Sparkles size={14} /> YOUR LITTLE CORNER OF AFFECTION</div>
           <h1>A little note,<br/><em>a lot of heart.</em> <span aria-hidden="true">♡</span></h1>
-          <p>For someone special, your best friend, or that one person who makes your day. Make a note, add pictures, and send a little magic.</p>
+          <p>For friendship, confessions, weddings, baptisms, gratitude, and the people you hold dear. Write something lovely, add cherished pictures, and share it with heart.</p>
         </section>
 
         <div className="tabs-bar" role="navigation" aria-label="Main sections">
@@ -304,6 +364,13 @@ export default function DearplumeApp() {
             <form className="panel-card composer-card" onSubmit={saveNote}>
               <div className="panel-heading"><div className="heading-icon"><Pencil size={20} /></div><div><span className="eyebrow">FROM THE HEART</span><h2>{editingId ? "Edit your little note" : "Write something sweet"}</h2></div></div>
               <div className="field-group"><label htmlFor="note-title">Give it a title <span>*</span></label><input id="note-title" className="text-input" maxLength={120} placeholder="e.g. For the person who makes me smile" value={draftTitle} onChange={(e) => setDraftTitle(e.target.value)} required/><span className="field-hint">A little headline, just for them</span></div>
+              <div className="field-group occasion-section">
+                <label>Color theme for this note <span className="optional">optional</span></label>
+                <div className="occasion-picker" role="group" aria-label="Choose a note occasion palette">
+                  <button type="button" className={`occasion-option${!draftTheme ? " selected" : ""}`} aria-pressed={!draftTheme} onClick={() => setDraftTheme(undefined)}><span className="occasion-swatch default-swatch">✦</span><strong>My colors</strong><small>App settings</small></button>
+                  {NOTE_THEMES.map((item) => <button key={item.id} type="button" className={`occasion-option${draftTheme === item.id ? " selected" : ""}`} style={noteThemeVars(item.id) as CSSProperties} aria-pressed={draftTheme === item.id} onClick={() => setDraftTheme(item.id)}><span className="occasion-swatch">{item.icon}</span><strong>{item.name}</strong><small>{item.description}</small></button>)}
+                </div>
+              </div>
               <div className="field-group"><label htmlFor="note-message">Your message <span>*</span></label><textarea id="note-message" className="text-input message-input" rows={7} maxLength={5000} placeholder="Dear you, there's something I've been meaning to say..." value={draftMessage} onChange={(e) => setDraftMessage(e.target.value)} required/><span className="field-hint right-hint">{draftMessage.length} / 5,000</span></div>
               <div className="field-group note-expiration-setting">
                 <label htmlFor="note-expiration-mode"><Clock3 size={15} /> This note&apos;s self-expiration</label>
@@ -316,12 +383,23 @@ export default function DearplumeApp() {
                 <span className="field-hint">Independent from encrypted share-link expiration. Saved notes are removed when this app is open. Editing without changing the duration will not extend an existing deadline.</span>
                 {editingNote?.localExpiration?.mode === "after" && draftExpiryChoice === "after" && <span className="field-hint">Current deadline: {formatDate(editingNote.localExpiration.expiresAt)} PHT</span>}
               </div>
+              <div className="field-group personal-layout-fields">
+                <label><Settings2 size={15} /> This note&apos;s presentation</label>
+                <span className="field-hint">Set the message layout and photo sequence for this note. The soundtrack always floats at the bottom-right of the receiver view.</span>
+                <div className="note-layout-grid">
+                  <label>Message placement<select className="text-input" value={draftPresentation.messagePlacement ?? "default"} onChange={(event) => setDraftPresentation((old) => ({ ...old, messagePlacement: event.target.value === "default" ? undefined : event.target.value as AppSettings["messagePlacement"] }))}><option value="default">Use global default</option><option value="below">Below a large picture</option><option value="right">Beside the picture</option></select></label>
+                  <label>Photo sequence<select className="text-input" value={draftPresentation.picturePresentation ?? "default"} onChange={(event) => setDraftPresentation((old) => ({ ...old, picturePresentation: event.target.value === "default" ? undefined : event.target.value as PicturePresentation }))}><option value="default">Use global default</option><option value="ascii-then-slideshow">ASCII first, then slideshow</option><option value="slideshow-while-typing">Slideshow while typing</option></select></label>
+                </div>
+              </div>
               <div className="field-group">
                 <label>Attach your favorite pictures <span className="optional">optional · {draftPhotos.length}/{MAX_NOTE_PHOTOS}</span></label>
-                <label className="upload-zone"><input type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif" onChange={onPhotoChange} aria-label="Choose up to eight pictures"/><ImagePlus size={23}/><strong>Choose pictures</strong><small>Up to 8 JPG, PNG, WebP or GIF · 6 MB each · 24 MB total</small></label>
+                <label className={`upload-zone ${isDraggingPhotos ? "dragging" : ""}`} onDragOver={onPhotoDragOver} onDragEnter={onPhotoDragOver} onDragLeave={onPhotoDragLeave} onDrop={onPhotoDrop}>
+                  <input ref={photoInputRef} type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif" onChange={onPhotoChange} aria-label="Choose up to eight pictures"/>
+                  <ImagePlus size={23}/><strong>{isDraggingPhotos ? "Drop your pictures here" : "Choose pictures"}</strong><small>Click or drag and drop up to 8 JPG, PNG, WebP or GIF · 6 MB each · 24 MB total</small>
+                </label>
                 {draftPhotos.length > 0 && (
                   <div className="photo-gallery-picker" role="group" aria-label="Select which picture will appear as ASCII art">
-                    <p>Choose the main picture to appear in ASCII while your message types. Afterward, all pictures form a looping photo stack.</p>
+                    <p>Choose the main picture. In ASCII-first mode, it becomes ASCII during typing. In slideshow mode, it appears as the first color photo.</p>
                     <div className="photo-picker-grid">
                       {draftPhotos.map((photo, index) => (
                         <div key={photo.id} className={`photo-picker-item${photo.id === draftMainPhoto?.id ? " selected" : ""}`}>
@@ -333,7 +411,7 @@ export default function DearplumeApp() {
                         </div>
                       ))}
                     </div>
-                    <span className="field-hint">The selected main picture is revealed first. Other pictures rotate on top of it every 3.5 seconds.</span>
+                    <span className="field-hint">The main picture is shown first. Photo rotation is 3.5 seconds after typing or 2.3 seconds during typing, depending on the chosen mode.</span>
                   </div>
                 )}
               </div>
@@ -360,22 +438,89 @@ export default function DearplumeApp() {
               </div>
               <div className="form-actions">{editingId && <button type="button" className="button secondary" onClick={resetComposer}>Cancel editing</button>}<button type="submit" className="button primary grow" disabled={busy}><Heart size={17} fill="currentColor"/> {busy ? "Saving..." : editingId ? "Save changes" : "Save this little note"} <ChevronRight size={17}/></button></div>
             </form>
-            <aside className="preview-column"><div className="panel-card preview-panel"><div className="preview-topline"><span><Eye size={16}/> A LITTLE PREVIEW</span><span className="live-pill">LIVE</span></div><div className="preview-paper"><div className="paper-tape"/><div className="paper-sparkle">✳</div>{previewUrl ? <img className="paper-photo" src={previewUrl} alt="Picture for this note"/> : <div className="paper-placeholder"><Heart size={44} strokeWidth={1.25}/><span>a little space for your favorite moment</span></div>}<div className="paper-rule"/><h3>{draftTitle || "Your sweet title goes here"}</h3><p>{draftMessage || "Every lovely story starts with a few words..."}</p>{(musicMode === "link" ? Boolean(draftMusicLink.trim() && parseExternalMusicLink(draftMusicLink)) : Boolean(musicPreviewUrl)) && <div className="paper-music"><Music2 size={14}/> a little soundtrack attached</div>}<div className="paper-signoff">made with ♡ in dearplume</div></div><p className="preview-note">When shared, your chosen main picture starts as ASCII. After typing, all attached pictures cycle in a layered photo stack.</p></div><div className="soft-tip"><Sparkles size={18}/><span>Every note lives privately in your browser until you choose to create a protected share link.</span></div></aside>
+            <aside className="preview-column"><div className="panel-card preview-panel" style={noteThemeVars(draftTheme) as CSSProperties}><div className="preview-topline"><span><Eye size={16}/> {draftTheme ? `${getNoteTheme(draftTheme)?.name.toUpperCase()} · PREVIEW` : "A LITTLE PREVIEW"}</span><span className="live-pill">LIVE</span></div><div className="preview-paper"><div className="paper-tape"/><div className="paper-sparkle">✳</div>{previewUrl ? <img className="paper-photo" src={previewUrl} alt="Picture for this note"/> : <div className="paper-placeholder"><Heart size={44} strokeWidth={1.25}/><span>a little space for your favorite moment</span></div>}<div className="paper-rule"/><h3>{draftTitle || "Your sweet title goes here"}</h3><p>{draftMessage || "Every lovely story starts with a few words..."}</p>{(musicMode === "link" ? Boolean(draftMusicLink.trim() && parseExternalMusicLink(draftMusicLink)) : Boolean(musicPreviewUrl)) && <div className="paper-music"><Music2 size={14}/> a little soundtrack attached</div>}<div className="paper-signoff">made with ♡ in notelle</div></div><p className="preview-note">Picture mode is selectable when sharing: reveal ASCII first or play the slideshow while the message types.</p></div><div className="soft-tip"><Sparkles size={18}/><span>Every note lives privately in your browser until you choose to create a protected share link or QR.</span></div></aside>
           </section>
         ) : (
-          <section className="created-section"><div className="collection-title"><div><span className="eyebrow">YOUR SECRET LITTLE LIBRARY</span><h2>Notes you&apos;ve made <span>♡</span></h2><p>{prettyNumber(notes.length)} kept safely in this browser</p></div><button className="button secondary" type="button" onClick={() => { resetComposer(); setTab("compose"); }}><Plus size={16}/> New note</button></div><div className="notes-grid">{notes.map((note, index) => <article key={note.id} className="note-card"><div className={`note-card-image ${!messagePhotos(note).length ? "no-photo" : ""}`}>{notePhotoUrl(note) ? <img src={notePhotoUrl(note)} alt={`Main picture attached to ${note.title}`}/> : <span>{index % 2 === 0 ? "♡" : "✳"}</span>}</div><div className="note-card-content"><span className="note-date"><Clock3 size={13}/> {formatDate(note.createdAt)} {(note.music || note.musicLink) && <Music2 size={14} aria-label="Music attached"/>}</span><h3>{note.title}</h3><p>{note.message}</p><span className="note-expiry-badge"><Clock3 size={12}/>{noteExpiresAt(note, settings) === null ? "No automatic expiration" : `Expires ${formatDate(noteExpiresAt(note, settings)!)}`}</span><div className="note-card-actions"><button className="button mini secondary" type="button" onClick={() => setOpenId(note.id)}><Eye size={15}/> View</button><button className="button mini primary" type="button" onClick={() => openShare(note)}><Send size={14}/> Share</button></div></div></article>)}</div></section>
+          <section className="created-section">
+            <div className="collection-title"><div><span className="eyebrow">YOUR SECRET LITTLE LIBRARY</span><h2>Notes you&apos;ve made <span>♡</span></h2><p>{prettyNumber(notes.length)} kept safely in this browser</p></div><button className="button secondary" type="button" onClick={() => { resetComposer(); setTab("compose"); }}><Plus size={16}/> New note</button></div>
+            <div className="notes-grid">
+              {notes.map((note, index) => (
+                <article key={note.id} className="note-card" style={noteThemeVars(note.theme) as CSSProperties}>
+                  <div className={`note-card-image ${!messagePhotos(note).length ? "no-photo" : ""}`}>{notePhotoUrl(note) ? <img src={notePhotoUrl(note)} alt={`Main picture attached to ${note.title}`}/> : <span>{index % 2 === 0 ? "♡" : "✳"}</span>}</div>
+                  <div className="note-card-content">
+                    <span className="note-date"><Clock3 size={13}/> {formatDate(note.createdAt)} {(note.music || note.musicLink) && <Music2 size={14} aria-label="Music attached"/>}</span>
+                    <div className="note-occasion-row"><h3>{note.title}</h3>{note.theme && <span className="note-occasion-badge">{getNoteTheme(note.theme)?.icon} {getNoteTheme(note.theme)?.name}</span>}</div><p>{note.message}</p>
+                    <span className="note-expiry-badge"><Clock3 size={12}/>{noteExpiresAt(note, settings) === null ? "No automatic expiration" : `Expires ${formatDate(noteExpiresAt(note, settings)!)}`}</span>
+                    <div className="note-card-layout" aria-label={`Individual presentation settings for ${note.title}`}>
+                      <span className="note-card-layout-heading"><Settings2 size={13}/> This note&apos;s theme &amp; layout</span>
+                      <label className="card-theme-select">Color theme<select className="text-input" aria-label={`Occasion color theme for ${note.title}`} value={note.theme ?? "default"} onChange={(e) => void updateNoteTheme(note, e.target.value)}><option value="default">My custom colors</option>{NOTE_THEMES.map((item) => <option key={item.id} value={item.id}>{item.icon} {item.name}</option>)}</select></label>
+                      <label>Message<select className="text-input" aria-label={`Message placement for ${note.title}`} value={note.presentation?.messagePlacement ?? "default"} onChange={(e) => void updateNotePresentation(note,"messagePlacement",e.target.value)}><option value="default">App default</option><option value="below">Above message</option><option value="right">Beside message</option></select></label>
+                      <label>Pictures<select className="text-input" aria-label={`Photo mode for ${note.title}`} value={note.presentation?.picturePresentation ?? "default"} onChange={(e) => void updateNotePresentation(note,"picturePresentation",e.target.value)}><option value="default">App default</option><option value="ascii-then-slideshow">ASCII → Slideshow</option><option value="slideshow-while-typing">Slide while typing</option></select></label>
+                    </div>
+                    <div className="note-card-actions"><button className="button mini secondary" type="button" onClick={() => showNote(note)}><Eye size={15}/> View</button><button className="button mini primary" type="button" onClick={() => openShare(note)}><Send size={14}/> Share</button></div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
         )}
-        <footer className="site-footer"><span>Dearplume ♡ made for the people who matter.</span><span>Private by default · Share with care</span></footer>
+        <footer className="site-footer"><span>Notelle* ♡ made for the people who matter.</span><span>Private by default · Share with care</span></footer>
       </div>
 
-      {openNote && <Modal title={openNote.title} eyebrow="A NOTE FROM THE HEART" onClose={() => setOpenId(null)} wide><div className="view-note-layout">{messagePhotos(openNote).length > 0 && <div className="view-note-gallery">
-            {messagePhotos(openNote).map((photo, index) => <div key={photo.id} className="view-gallery-cell">
-              {photoUrls[openNote.id]?.[photo.id] && <img className="view-note-photo" src={photoUrls[openNote.id][photo.id]} alt={`Attached memory ${index + 1}`} />}
-              {photo.id === selectedMainPhoto(openNote)?.id && <span>♡ Main ASCII</span>}
-            </div>)}
-          </div>}<div className="view-note-text">{openNote.message}</div>{openNote.musicLink && parseExternalMusicLink(openNote.musicLink) && <ExternalMusicPlayer music={parseExternalMusicLink(openNote.musicLink)!} compact />}{musicUrls[openNote.id] && <div className="music-attached"><div className="music-attachment-title"><Music2 size={17}/>{openNote.musicName || "Attached MP3"}</div><audio controls preload="none" src={musicUrls[openNote.id]} aria-label="Listen to attached music"/></div>}</div><p className="muted-small">Created {formatDate(openNote.createdAt)} · Updated {formatDate(openNote.updatedAt)} · {noteExpiresAt(openNote, settings) === null ? "Never expires locally" : `Expires locally ${formatDate(noteExpiresAt(openNote, settings)!)}`}</p><div className="modal-actions stretch"><button className="button dangerous-ghost" type="button" onClick={() => setConfirmAction({ kind: "delete", id: openNote.id })}><Trash2 size={16}/> Delete</button><button className="button secondary" type="button" onClick={() => startEditing(openNote)}><Pencil size={16}/> Edit</button><button className="button primary" type="button" onClick={() => openShare(openNote)}><Send size={16}/> Share this note</button></div></Modal>}
+      {openNote && <Modal title={openNote.title} eyebrow={getNoteTheme(openNote.theme) ? `${getNoteTheme(openNote.theme)!.icon} ${getNoteTheme(openNote.theme)!.name.toUpperCase()} NOTE` : "A NOTE FROM THE HEART"} onClose={() => setOpenId(null)} wide><div className="view-note-layout occasion-preview" style={noteThemeVars(openNote.theme) as CSSProperties}>
+          <div className="view-note-media">
+            {messagePhotos(openNote).length > 0 && <>
+              <div className="view-featured-photo">{(() => { const selected = messagePhotos(openNote).find((photo) => photo.id === modalPhotoId) ?? selectedMainPhoto(openNote); const url = selected ? photoUrls[openNote.id]?.[selected.id] : ""; return url ? <img src={url} alt="Selected memory" /> : null; })()}<span>{messagePhotos(openNote).length} cherished {messagePhotos(openNote).length === 1 ? "memory" : "memories"}</span></div>
+              {messagePhotos(openNote).length > 1 && <div className="view-note-gallery" role="group" aria-label="Choose a photo to preview">
+                {messagePhotos(openNote).map((photo, index) => <button type="button" key={photo.id} className={`view-gallery-cell${(modalPhotoId ?? selectedMainPhoto(openNote)?.id) === photo.id ? " active" : ""}`} onClick={() => setModalPhotoId(photo.id)} title={`View picture ${index + 1}`} aria-label={`View picture ${index + 1}`}>
+                  {photoUrls[openNote.id]?.[photo.id] && <img className="view-note-photo" src={photoUrls[openNote.id][photo.id]} alt={`Attached memory ${index + 1}`} />}
+                  {photo.id === selectedMainPhoto(openNote)?.id && <span>♡ Main</span>}
+                </button>)}
+              </div>}
+            </>}
+            {openNote.musicLink && parseExternalMusicLink(openNote.musicLink) && <ExternalMusicPlayer music={parseExternalMusicLink(openNote.musicLink)!} compact />}
+            {musicUrls[openNote.id] && <div className="music-attached"><div className="music-attachment-title"><Music2 size={17}/>{openNote.musicName || "Attached MP3"}</div><audio controls preload="none" src={musicUrls[openNote.id]} aria-label="Listen to attached music"/></div>}
+          </div>
+          <div className="view-note-text">{openNote.message}</div>
+        </div><p className="muted-small">Created {formatDate(openNote.createdAt)} · Updated {formatDate(openNote.updatedAt)} · {noteExpiresAt(openNote, settings) === null ? "Never expires locally" : `Expires locally ${formatDate(noteExpiresAt(openNote, settings)!)}`}</p><div className="modal-actions stretch"><button className="button dangerous-ghost" type="button" onClick={() => setConfirmAction({ kind: "delete", id: openNote.id })}><Trash2 size={16}/> Delete</button><button className="button secondary" type="button" onClick={() => startEditing(openNote)}><Pencil size={16}/> Edit</button><button className="button primary" type="button" onClick={() => openShare(openNote)}><Send size={16}/> Share this note</button></div></Modal>}
 
-      {shareNote && <Modal title="Send a little magic" eyebrow="PRIVATE ENCRYPTED SHARING" onClose={() => { if (!shareBusy) setShareId(null); }} wide><div className="share-explainer"><LockKeyhole size={19}/><div><strong>Just for someone special</strong><p>Only this note is shared. The selected main picture starts as ASCII. After typing, your encrypted photo previews cycle as a stacked slideshow. That small copy is encrypted and stored as part of the shared snapshot in your private Vercel Blob store; your full-resolution photo stays on this device. The copied URL contains only a short reference. YouTube/Spotify songs are linked, not downloaded; the receiver chooses when to load the player. Uploaded MP3s are stored encrypted in private Blob too. Short-link sharing requires a connected private Blob store.</p></div></div>{shareNote.musicLink && parseExternalMusicLink(shareNote.musicLink) && <div className="music-share-notice"><Music2 size={17}/><span>{externalMusicLabel(parseExternalMusicLink(shareNote.musicLink)!)} link attached. No MP3 will be uploaded; the receiver can play it using the official embedded player.</span></div>}{shareNote.music && <div className="music-share-notice"><Music2 size={17}/><span>MP3 attached: {shareNote.musicName || "soundtrack"} · encrypted and uploaded privately when you generate this link.</span></div>}<div className="share-fields"><div className="field-group"><label htmlFor="share-duration">Link expires after</label><div className="inline-fields"><input id="share-duration" className="text-input" type="number" min="1" max="365" value={shareValue} onChange={(e) => { setShareValue(Number(e.target.value)); setCredentials(null); }}/><select className="text-input" value={shareUnit} onChange={(e) => { setShareUnit(e.target.value as ShareUnit); setCredentials(null); }}><option value="minutes">Minutes</option><option value="hours">Hours</option><option value="days">Days</option></select></div><span className="field-hint">Maximum lifetime: 90 days. Separate from local note retention.</span></div><div className="field-group"><label htmlFor="share-password">Unlock password</label><div className="password-field"><input id="share-password" className="text-input" type="text" autoComplete="off" maxLength={256} placeholder="At least 12 characters" value={sharePassword} onChange={(e) => { setSharePassword(e.target.value); setCredentials(null); }}/><button type="button" className="inline-action" onClick={() => { setSharePassword(randomString(12)); setCredentials(null); }}><WandSparkles size={15}/> Generate</button></div></div><div className="field-group"><label>Auto-generated access salt</label><div className="password-field"><input className="text-input" readOnly value={shareSalt} aria-label="Access salt"/><button type="button" className="inline-action" onClick={() => { setShareSalt(randomString(16)); setCredentials(null); }} title="Generate a fresh salt"><RefreshCcw size={16}/> New</button></div><span className="field-hint">Your recipient needs both the password and this salt.</span></div></div>{shareError && <div className="error-message" role="alert">{shareError}</div>}{!credentials ? <button className="button primary full-width" type="button" disabled={shareBusy} onClick={generateShare}><LockKeyhole size={17}/> {shareBusy ? "Creating encrypted note..." : "Generate & copy protected link"}</button> : <div className="result-panel"><div className="result-title"><Check size={20}/> Your protected link is ready!</div><div className="copy-grid"><button type="button" className="button secondary" onClick={() => copyValue(credentials.url, "Link")}><Copy size={16}/> Copy link</button><button type="button" className="button secondary" onClick={() => copyValue(credentials.password, "Password")}><KeyRound size={16}/> Copy password</button><button type="button" className="button secondary" onClick={() => copyValue(credentials.accessSalt, "Salt")}><Copy size={16}/> Copy salt</button></div><div className="expires-text"><Clock3 size={14}/> Expires {formatDate(credentials.expiresAt)} (PHT)</div><button className="button download-button" type="button" onClick={() => downloadText(shareToMarkdown(credentials), `dearplume-${shareNote.title.toLowerCase().replace(/[^a-z0-9]+/g,"-").slice(0,45) || "note"}.md`, "text/markdown")}><FileDown size={17}/> Export sharing details as Markdown (.md)</button>{asciiPreview && <details className="ascii-details"><summary>Preview your ASCII picture</summary><pre>{asciiPreview}</pre></details>}<p className="credentials-warning">Keep the Markdown file private: it contains the link and both unlocking credentials.</p></div>}</Modal>}
+      {shareNote && <Modal title="Send a little magic" eyebrow="PRIVATE ENCRYPTED SHARING" onClose={() => { if (!shareBusy) setShareId(null); }} wide>
+        <div className="share-explainer"><LockKeyhole size={19}/><div><strong>Just for someone special</strong><p>Your note and optimized photo copies are encrypted in private Blob storage. Its short link requires a password and access salt, while the private QR includes both for easier opening. Your original photos remain on this device. Music stays in the reader's bottom-right corner. YouTube and Spotify playback may require a tap.</p></div></div>
+        {shareNote.musicLink && parseExternalMusicLink(shareNote.musicLink) && <div className="music-share-notice"><Music2 size={17}/><span>{externalMusicLabel(parseExternalMusicLink(shareNote.musicLink)!)} link attached. No MP3 will be uploaded; the receiver can play it using the official embedded player.</span></div>}
+        {shareNote.music && <div className="music-share-notice"><Music2 size={17}/><span>MP3 attached: {shareNote.musicName || "soundtrack"} · encrypted and uploaded privately when you generate this link.</span></div>}
+        <div className="share-fields">
+          <div className="field-group"><label htmlFor="share-duration">Link expires after</label><div className="inline-fields"><input id="share-duration" className="text-input" type="number" min="1" max="365" value={shareValue} onChange={(e) => { setShareValue(Number(e.target.value)); setCredentials(null); }}/><select className="text-input" value={shareUnit} onChange={(e) => { setShareUnit(e.target.value as ShareUnit); setCredentials(null); }}><option value="minutes">Minutes</option><option value="hours">Hours</option><option value="days">Days</option></select></div><span className="field-hint">Maximum lifetime: 90 days. Separate from local note retention.</span></div>
+          <div className="field-group share-picture-mode"><label htmlFor="share-picture-presentation">Picture presentation</label><select id="share-picture-presentation" className="text-input" value={sharePicturePresentation} onChange={(event) => { setSharePicturePresentation(event.target.value as PicturePresentation); setCredentials(null); }}><option value="ascii-then-slideshow">ASCII first, slideshow after typing</option><option value="slideshow-while-typing">Slideshow while typing, keep looping</option></select><span className="field-hint">This choice is saved in this protected link. Older links keep ASCII-first mode.</span></div>
+          <div className="field-group"><label htmlFor="share-message-placement">Message placement</label><select id="share-message-placement" className="text-input" value={shareMessagePlacement} onChange={(e) => { setShareMessagePlacement(e.target.value as AppSettings["messagePlacement"]); setCredentials(null); }}><option value="below">Big slideshow above the message</option><option value="right">Picture to the left of the message</option></select></div>
+          <div className="field-group"><label htmlFor="share-password">Unlock password</label><div className="password-field"><input id="share-password" className="text-input" type="text" autoComplete="off" maxLength={256} placeholder="At least 12 characters" value={sharePassword} onChange={(e) => { setSharePassword(e.target.value); setCredentials(null); }}/><button type="button" className="inline-action" onClick={() => { setSharePassword(randomString(12)); setCredentials(null); }}><WandSparkles size={15}/> Generate</button></div></div>
+          <div className="field-group"><label>Auto-generated access salt</label><div className="password-field"><input className="text-input" readOnly value={shareSalt} aria-label="Access salt"/><button type="button" className="inline-action" onClick={() => { setShareSalt(randomString(16)); setCredentials(null); }} title="Generate a fresh salt"><RefreshCcw size={16}/> New</button></div><span className="field-hint">Your recipient needs both the password and this salt unless you share the private QR quick-open link.</span></div>
+        </div>
+        {shareError && <div className="error-message" role="alert">{shareError}</div>}
+        {!credentials ? <button className="button primary full-width" type="button" disabled={shareBusy} onClick={generateShare}><LockKeyhole size={17}/> {shareBusy ? "Creating encrypted note..." : "Generate & copy protected link"}</button> : (
+          <div className="result-panel compact-share-result">
+            <div className="result-title"><Check size={20}/> Your protected link is ready!</div>
+            <div className="share-result-grid">
+              <div className="share-result-tools">
+                <div className="copy-grid">
+                  <button type="button" className="button secondary" onClick={() => copyValue(credentials.url, "Link")}><Copy size={16}/> Copy link</button>
+                  <button type="button" className="button secondary" onClick={() => copyValue(credentials.password, "Password")}><KeyRound size={16}/> Copy password</button>
+                  <button type="button" className="button secondary" onClick={() => copyValue(credentials.accessSalt, "Salt")}><Copy size={16}/> Copy salt</button>
+                </div>
+                <div className="expires-text"><Clock3 size={14}/> Expires {formatDate(credentials.expiresAt)} (PHT)</div>
+                <button className="button download-button" type="button" onClick={() => downloadText(shareToMarkdown(credentials), `notelle-${shareNote.title.toLowerCase().replace(/[^a-z0-9]+/g,"-").slice(0,45) || "note"}.md`, "text/markdown")}><FileDown size={17}/> Export sharing details (.md)</button>
+                {asciiPreview && <details className="ascii-details"><summary>Preview your ASCII picture</summary><pre>{asciiPreview}</pre></details>}
+                <p className="credentials-warning">Keep the exported file and QR private. Both include the credentials needed to unlock this note.</p>
+              </div>
+              {credentials.quickUrl && (
+                <div className="qr-share-panel compact-qr-panel">
+                  <div className="qr-share-copy"><strong>Private QR quick-open</strong><p>Scan to open the note with the password and salt already included. Share only with your recipient.</p><button type="button" className="button secondary" onClick={() => copyValue(credentials.quickUrl || "", "QR link")}><Copy size={16}/> Copy QR link</button></div>
+                  <div className="qr-share-visual"><QRCodeSVG value={credentials.quickUrl} size={190} marginSize={2} level="M" title="Private Notelle quick-open QR code" /></div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>}
 
       {showSettings && <Modal title="Make it feel like you" eyebrow="YOUR LITTLE PREFERENCES" onClose={() => setShowSettings(false)} wide><div className="settings-grid"><section className="settings-section"><h3><Clock3 size={18}/> Local note retention</h3><p>Only notes stored in this browser. When enabled, older notes are automatically deleted based on creation date.</p><div className="field-group"><label htmlFor="local-mode">Keep notes</label><select id="local-mode" className="text-input" value={settingsDraft.localRetention.mode} onChange={(e) => setSettingsDraft((s) => ({ ...s, localRetention: { ...s.localRetention, mode: e.target.value as "never" | "after" } }))}><option value="never">Forever (until manually deleted)</option><option value="after">For a limited time</option></select></div>{settingsDraft.localRetention.mode === "after" && <div className="inline-fields"><input className="text-input" type="number" min="1" max="365" aria-label="Local retention number" value={settingsDraft.localRetention.value} onChange={(e) => setSettingsDraft((s) => ({ ...s, localRetention: { ...s.localRetention, value: Number(e.target.value) } }))}/><select className="text-input" aria-label="Local retention unit" value={settingsDraft.localRetention.unit} onChange={(e) => setSettingsDraft((s) => ({ ...s, localRetention: { ...s.localRetention, unit: e.target.value as "days" | "weeks" | "months" } }))}><option value="days">Days</option><option value="weeks">Weeks</option><option value="months">Months (30 days)</option></select></div>}</section><section className="settings-section"><h3><LockKeyhole size={18}/> Shared link retention</h3><p>Default for new links only. Changing this does not extend links already sent.</p><div className="inline-fields"><input className="text-input" type="number" min="1" max="365" aria-label="Default share expiration number" value={settingsDraft.shareRetention.value} onChange={(e) => setSettingsDraft((s) => ({ ...s, shareRetention: { ...s.shareRetention, value: Number(e.target.value) } }))}/><select className="text-input" aria-label="Default share expiration unit" value={settingsDraft.shareRetention.unit} onChange={(e) => setSettingsDraft((s) => ({ ...s, shareRetention: { ...s.shareRetention, unit: e.target.value as ShareUnit } }))}><option value="minutes">Minutes</option><option value="hours">Hours</option><option value="days">Days</option></select></div><span className="field-hint">Up to 90 days in total.</span></section><section className="settings-section"><h3><Pencil size={18}/> Typing speed</h3><p>How quickly a shared message appears, one character at a time.</p><input className="range-slider" type="range" min="10" max="150" step="5" value={settingsDraft.typingSpeedMs} onChange={(e) => setSettingsDraft((s) => ({ ...s, typingSpeedMs: Number(e.target.value) }))}/><div className="range-ends"><span>Fast</span><strong>{settingsDraft.typingSpeedMs} ms / character</strong><span>Slow</span></div></section><section className="settings-section color-settings wide-setting"><h3><Sparkles size={18}/> Color palettes and custom colors</h3><p>Start with one of three coordinated palettes, then adjust each color as you like. Text contrast is automatically corrected for the page and letter paper.</p>
           <div className="color-presets" role="group" aria-label="Suggested color palettes">{COLOR_PRESETS.map((palette) => <button key={palette.id} type="button" className={`color-preset${settingsDraft.backgroundColor.toLowerCase() === palette.backgroundColor.toLowerCase() && settingsDraft.flyingColor.toLowerCase() === palette.flyingColor.toLowerCase() && settingsDraft.textColor.toLowerCase() === palette.textColor.toLowerCase() ? " selected" : ""}`} onClick={() => setSettingsDraft((s) => ({ ...s, backgroundColor: palette.backgroundColor, flyingColor: palette.flyingColor, textColor: palette.textColor }))}><span className="palette-swatches"><i style={{ backgroundColor: palette.backgroundColor }}/><i style={{ backgroundColor: palette.flyingColor }}/><i style={{ backgroundColor: palette.textColor }}/></span><strong>{palette.name}</strong></button>)}</div><div className="color-row"><label htmlFor="background-color">Page background</label><div className="color-control"><input id="background-color" type="color" value={settingsDraft.backgroundColor} onChange={(e) => setSettingsDraft((s) => ({ ...s, backgroundColor: e.target.value }))}/><code>{settingsDraft.backgroundColor.toUpperCase()}</code></div></div><div className="color-row"><label htmlFor="flying-color">Flying objects</label><div className="color-control"><input id="flying-color" type="color" value={settingsDraft.flyingColor} onChange={(e) => setSettingsDraft((s) => ({ ...s, flyingColor: e.target.value }))}/><code>{settingsDraft.flyingColor.toUpperCase()}</code></div></div><div className="color-row"><label htmlFor="text-color">Text color (auto contrast)</label><div className="color-control"><input id="text-color" type="color" value={settingsDraft.textColor} onChange={(e) => setSettingsDraft((s) => ({ ...s, textColor: e.target.value }))}/><code>{settingsDraft.textColor.toUpperCase()}</code></div></div><div className="color-preview" style={themeStyle(settingsDraft.backgroundColor, settingsDraft.flyingColor, settingsDraft.textColor) as CSSProperties}><span>Live preview</span><strong>Your words look lovely here ♡</strong><small>Text will adjust when its chosen color is too light or too dark.</small></div></section><section className="settings-section">
@@ -388,16 +533,7 @@ export default function DearplumeApp() {
             </select>
           </div>
         </section>
-        <section className="settings-section">
-          <h3><Music2 size={18}/> Music player placement</h3>
-          <p>Keep the player below the picture, or use a top-left music control above it. Collapsing keeps the player mounted; MP3 keeps playing, while YouTube keeps its video visible.</p>
-          <div className="field-group"><label htmlFor="music-placement">Player position</label>
-            <select id="music-placement" className="text-input" value={settingsDraft.musicPlacement} onChange={(e) => setSettingsDraft((s) => ({ ...s, musicPlacement: e.target.value as AppSettings["musicPlacement"] }))}>
-              <option value="below">Below the picture</option>
-              <option value="top-left">Top-left of the picture</option>
-            </select>
-          </div>
-        </section>
+        <section className="settings-section"><h3><ImagePlus size={18}/> Default picture presentation</h3><p>Set the default for new shares. You can choose a different mode in each sharing dialog.</p><div className="field-group"><label htmlFor="default-picture-presentation">Photo animation mode</label><select id="default-picture-presentation" className="text-input" value={settingsDraft.picturePresentation} onChange={(event) => setSettingsDraft((previous) => ({ ...previous, picturePresentation: event.target.value as PicturePresentation }))}><option value="ascii-then-slideshow">ASCII first, then endless slideshow</option><option value="slideshow-while-typing">Slideshow while typing, keep looping</option></select></div></section>
         <section className="settings-section wide-setting"><h3><Heart size={18}/> Pick your flying object</h3><p>The little icons float from the bottom-right of the page toward the upper-left. Their color also controls decorative accents. Body text uses your custom color with automatic contrast.</p><div className="icon-picker">{FLYING_ICONS.map((name) => { const Item = DECORATIONS[name as FlyingIconName]; return <button className={`pick-icon ${settingsDraft.flyingIcon === name ? "chosen" : ""}`} type="button" key={name} title={name} aria-label={`Flying ${name}`} aria-pressed={settingsDraft.flyingIcon === name} onClick={() => setSettingsDraft((s) => ({ ...s, flyingIcon: name }))}><Item size={23} /><span>{name}</span></button>; })}</div></section></div><div className="modal-actions"><button className="button secondary" type="button" onClick={() => setShowSettings(false)}>Cancel</button><button className="button primary" type="button" onClick={applySettings}><Check size={17}/> Save preferences</button></div><div className="settings-data-section"><h3>Your local data</h3><p>Back up all notes, complete picture collections, main selections, music links, and MP3 files to a JSON file, or import an earlier backup. These backups are not encrypted.</p><div className="data-actions"><button type="button" className="button secondary" disabled={busy} onClick={backup}><Download size={16}/> Export JSON backup</button><label className={`button secondary file-label ${busy ? "is-disabled" : ""}`}><Upload size={16}/> Import JSON backup<input type="file" accept=".json,application/json" onChange={restore} disabled={busy}/></label><button type="button" className="button dangerous-ghost" onClick={() => { setShowSettings(false); setConfirmAction({ kind: "clear" }); }}><Trash2 size={16}/> Clear local data</button></div></div></Modal>}
 
       {confirmAction && <Modal title={confirmAction.kind === "clear" ? "Clear your little library?" : "Delete this note?"} eyebrow="PLEASE CONFIRM" onClose={() => setConfirmAction(null)}><p className="confirm-text">{confirmAction.kind === "clear" ? "This deletes all notes, original pictures, music links, MP3 files, and preferences saved in this browser. This cannot be undone unless you exported a backup." : "This note and all its attached pictures will be removed from this device. Existing encrypted links cannot be revoked this way."}</p><div className="modal-actions"><button className="button secondary" type="button" onClick={() => setConfirmAction(null)}><ArrowLeft size={16}/> Keep it</button><button className="button danger" type="button" onClick={confirmDelete}><Trash2 size={16}/> Yes, delete</button></div></Modal>}

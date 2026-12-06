@@ -1,6 +1,6 @@
 {
-  "name": "dearplume",
-  "version": "0.1.10",
+  "name": "notelle",
+  "version": "0.2.11",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -12,18 +12,28 @@
   },
   "dependencies": {
     "lucide-react": "^0.468.0",
-    "next": "16.4.3",
+    "next": "16.5.0",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "server-only": "^0.0.1",
-    "@vercel/blob": "^2.8.2"
+    "@vercel/blob": "^2.9.0",
+    "qrcode.react": "^4.2.0"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "eslint": "^9.30.0",
-    "eslint-config-next": "16.4.3",
+    "eslint-config-next": "16.5.0",
     "typescript": "^5.8.3"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.2",
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "^11.0.10"
+    },
+    "@vercel/cli-config": {
+      "zod": "^4.6.7"
+    }
   }
 }

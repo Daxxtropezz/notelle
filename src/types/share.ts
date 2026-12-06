@@ -1,10 +1,11 @@
+import type { NoteTheme } from "@/lib/noteThemes";
 import type { SharedAppearance } from "./settings";
 import type { ExternalMusic } from "@/lib/externalMusic";
 
-export const MAX_SHARED_PHOTO_DATA_URL_LENGTH = 12_000;
+export const MAX_SHARED_PHOTO_DATA_URL_LENGTH = 350_000;
 export const MAX_SHARED_PHOTOS = 8;
-export const MAX_SHARED_PHOTOS_TOTAL_LENGTH = 80_000;
-/** Photos are encoded as small previews inside the encrypted Blob snapshot. */
+export const MAX_SHARED_PHOTOS_TOTAL_LENGTH = 1_900_000;
+/** Photos are encoded as size-bounded high-resolution previews inside the encrypted Blob snapshot. */
 export function isSharedGallery(value: unknown, mainPhotoIndex: unknown): value is string[] {
   return Array.isArray(value) && value.length > 0 && value.length <= MAX_SHARED_PHOTOS &&
     value.every((image) => isSharedPhotoDataUrl(image)) &&
@@ -24,6 +25,8 @@ export function isSafeMusicPath(value: unknown): value is string {
   return typeof value === "string" && /^dearplume\/music\/\d{13}\/[a-f0-9]{32}\.bin$/.test(value);
 }
 export type SharedMessage = {
+  /** Optional occasion palette for the recipient. Old links omit this field. */
+  theme?: NoteTheme;
   title: string;
   message: string;
   asciiArt: string;
@@ -49,6 +52,7 @@ export type SharePayload = {
 
 export type SharedCredentials = {
   url: string;
+  quickUrl?: string;
   password: string;
   accessSalt: string;
   expiresAt: number;

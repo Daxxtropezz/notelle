@@ -49,6 +49,15 @@ function load(file) {
   const {encryptShare,decryptShare}=load('src/lib/messageShareCrypto.ts');
   const {storeSharedToken,resolveSharedToken,purgeExpiredShares,isShareReference}=load('src/lib/shareStorage.ts');
   const route=load('src/app/api/message-share/route.ts');
+  const { picturePlayback, isPicturePresentation } = load('src/lib/picturePresentation.ts');
+  assert.equal(isPicturePresentation("ascii-then-slideshow"), true);
+  assert.equal(isPicturePresentation("slideshow-while-typing"), true);
+  assert.equal(isPicturePresentation("invalid-mode"), false);
+  assert.deepEqual(picturePlayback(undefined, false, 3), { showPhotos: false, advanceAutomatically: false, showControls: false });
+  assert.deepEqual(picturePlayback("ascii-then-slideshow", true, 3), { showPhotos: true, advanceAutomatically: true, showControls: true });
+  assert.deepEqual(picturePlayback("slideshow-while-typing", false, 3), { showPhotos: true, advanceAutomatically: true, showControls: true });
+  assert.deepEqual(picturePlayback("slideshow-while-typing", true, 3), { showPhotos: true, advanceAutomatically: true, showControls: true });
+  assert.deepEqual(picturePlayback("slideshow-while-typing", true, 1), { showPhotos: true, advanceAutomatically: false, showControls: false });
   const now=Date.now();
   const password='correct_password_123', accessSalt='1234567890abcdef1234567890abcdef';
   const payload={v:1,createdAt:now,expiresAt:now+600000,note:{title:'For you',message:'A little note',asciiArt:'@#@#',externalMusic:{provider:'youtube',id:'3JbmE3jjCSk'}},appearance:{typingSpeedMs:40,backgroundColor:'#fffafa',flyingIcon:'heart',flyingColor:'#ff6688'}};
@@ -58,10 +67,10 @@ function load(file) {
   assert(shortRef.length<45);
   assert(![...blobs.values()][0].includes('A little note'));
   assert.equal(await resolveSharedToken(shortRef),ciphertext);
-  assert.deepEqual(decryptShare(await resolveSharedToken(shortRef),password,accessSalt),payload);
+  assert.deepEqual(decryptShare(await resolveSharedToken(shortRef),password,accessSalt),payload); // older links have no new presentation field
   assert.throws(()=>decryptShare(ciphertext,'not_the_password',accessSalt));
   assert.equal(await resolveSharedToken(ciphertext),ciphertext); // legacy full URL token
-  const createBody={action:'create',note:{title:payload.note.title,message:payload.note.message,asciiArt:payload.note.asciiArt,externalMusic:payload.note.externalMusic},appearance:{...payload.appearance,messagePlacement:'right',musicPlacement:'top-left',textColor:'#624052'},duration:{value:5,unit:'minutes'},password,accessSalt};
+  const createBody={action:'create',note:{title:payload.note.title,message:payload.note.message,theme:'wedding',asciiArt:payload.note.asciiArt,externalMusic:payload.note.externalMusic},appearance:{...payload.appearance,messagePlacement:'right',musicPlacement:'floating-bottom-right',textColor:'#624052',picturePresentation:'slideshow-while-typing'},duration:{value:5,unit:'minutes'},password,accessSalt};
   const create=await route.POST(new Request('http://localhost/api/message-share',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(createBody)}));
   assert.equal(create.status,200);
   const {id,expiresAt}=await create.json();
@@ -72,14 +81,21 @@ function load(file) {
   assert.equal(unlock.status,200);
   const unsealed=(await unlock.json()).payload;
   assert.equal(unsealed.note.title,payload.note.title);
+  assert.equal(unsealed.note.theme, 'wedding');
   assert.equal(unsealed.appearance.messagePlacement,'right');
-  assert.equal(unsealed.appearance.musicPlacement,'top-left');
+  assert.equal(unsealed.appearance.musicPlacement,'floating-bottom-right');
   assert.equal(unsealed.appearance.textColor,'#624052');
+  assert.equal(unsealed.appearance.picturePresentation,'slideshow-while-typing');
+  assert.equal(unsealed.appearance.messagePlacement,'right');
+  const invalidTheme=await route.POST(new Request('http://localhost/api/message-share',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...createBody,note:{...createBody.note,theme:'malicious-css'}})}));
+  assert.equal(invalidTheme.status,400);
   const oldPosition={...createBody,appearance:{...createBody.appearance,musicPlacement:'top-right'}};
   const legacyPosition=await route.POST(new Request('http://localhost/api/message-share',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(oldPosition)}));
   assert.equal(legacyPosition.status,200);
   const invalid=await route.POST(new Request('http://localhost/api/message-share',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...createBody,appearance:{...createBody.appearance,musicPlacement:'fake-position'}})}));
   assert.equal(invalid.status,400);
+  const invalidPicturePresentation=await route.POST(new Request('http://localhost/api/message-share',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...createBody,appearance:{...createBody.appearance,picturePresentation:'unknown-picture-mode'}})}));
+  assert.equal(invalidPicturePresentation.status,400);
   const invalidTextColor=await route.POST(new Request('http://localhost/api/message-share',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...createBody,appearance:{...createBody.appearance,textColor:'pink'}})}));
   assert.equal(invalidTextColor.status,400);
   const wrong=await route.POST(new Request('http://localhost/api/message-share',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'unlock',token:id,password:'badpasswordhere',accessSalt})}));
@@ -103,6 +119,17 @@ function load(file) {
   assert.equal(galleryDecrypted.note.photos.length, 8);
   assert.equal(galleryDecrypted.note.mainPhotoIndex, 3);
   assert.deepEqual(galleryDecrypted.note.photos, gallery);
+  // v0.2.2: the old 8k image budget blurred large slideshows.
+  // A full eight-image encrypted gallery with ~160k chars per image must now work.
+  const sharpGallery = Array.from({ length: 8 }, () => 'data:image/webp;base64,' + randomBytes(120_000).toString('base64'));
+  const highQualityShare = await route.POST(new Request('http://localhost/api/message-share', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ ...galleryBody, note:{ ...galleryBody.note, photos:sharpGallery } }) }));
+  assert.equal(highQualityShare.status, 200, `high-resolution gallery rejected: ${await highQualityShare.clone().text()}`);
+  const highQualityId = (await highQualityShare.json()).id;
+  assert.equal(decryptShare(await resolveSharedToken(highQualityId),password,accessSalt).note.photos.length, 8);
+  assert.equal(decryptShare(await resolveSharedToken(highQualityId),password,accessSalt).note.photos[0], sharpGallery[0]);
+  const tooLargePhoto = 'data:image/webp;base64,' + randomBytes(264_000).toString('base64');
+  const rejectedOversize = await route.POST(new Request('http://localhost/api/message-share', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ ...galleryBody, note:{ ...galleryBody.note, photos:[tooLargePhoto], mainPhotoIndex:0 } }) }));
+  assert.equal(rejectedOversize.status,400,'per-image limit should reject oversized previews');
   const invalidIndex = await route.POST(new Request('http://localhost/api/message-share', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...galleryBody,note:{...galleryBody.note,mainPhotoIndex:8}})}));
   assert.equal(invalidIndex.status, 400);
   const invalidCount = await route.POST(new Request('http://localhost/api/message-share', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...galleryBody,note:{...galleryBody.note,photos:[...gallery,'data:image/webp;base64,AAAA']}})}));
@@ -110,6 +137,25 @@ function load(file) {
   // Older single-image shares continue using photoDataUrl.
   const legacyPhotoShare = {...payload,note:{...payload.note,photoDataUrl:'data:image/webp;base64,AAAA'}};
   assert.equal(decryptShare(encryptShare(legacyPhotoShare,password,accessSalt),password,accessSalt).note.photoDataUrl,legacyPhotoShare.note.photoDataUrl);
+  const {validNotePresentation,resolvedNotePresentation} = load('src/types/message.ts');
+  assert(validNotePresentation({messagePlacement:'below',musicPlacement:'floating-bottom-right',picturePresentation:'slideshow-while-typing'}));
+  assert(validNotePresentation({}));
+  assert(!validNotePresentation({messagePlacement:'above'}));
+  assert(!validNotePresentation({musicPlacement:'secret'}));
+  assert(!validNotePresentation({musicPlacement:'floating-bottom-right',unused:'wrong'}));
+  const noteLayout={presentation:{messagePlacement:'below',musicPlacement:'floating-bottom-right'}};
+  assert.deepEqual(resolvedNotePresentation(noteLayout,{messagePlacement:'right',musicPlacement:'top-left',picturePresentation:'ascii-then-slideshow'}),{messagePlacement:'below',musicPlacement:'floating-bottom-right',picturePresentation:'ascii-then-slideshow'});
+  const { NOTE_THEMES, isNoteTheme, getNoteTheme, noteThemeVars } = load('src/lib/noteThemes.ts');
+  assert.equal(NOTE_THEMES.length, 4);
+  for (const theme of NOTE_THEMES) {
+    assert.equal(isNoteTheme(theme.id),true);
+    assert.equal(getNoteTheme(theme.id).name,theme.name);
+    assert.equal(noteThemeVars(theme.id)['--occasion-accent'],theme.flyingColor);
+    assert.equal(decryptShare(encryptShare({...payload,note:{...payload.note,theme:theme.id}},password,accessSalt),password,accessSalt).note.theme,theme.id);
+  }
+  assert.equal(isNoteTheme('invalid'),false);
+  assert.equal(getNoteTheme(undefined),undefined);
+  assert.throws(()=>decryptShare(encryptShare({...payload,note:{...payload.note,theme:'unknown'}},password,accessSalt),password,accessSalt));
   const {messagePhotos,selectedMainPhoto} = load('src/types/message.ts');
   const legacyLocal = {photo:new Blob(['legacy-photo'])};
   assert.equal(messagePhotos(legacyLocal).length,1);
@@ -147,5 +193,5 @@ function load(file) {
       assert(contrastRatio(css['--note-text'],'#fffdfa')>=4.5-0.02);
     }
   }
-  console.log('PASS: share encryption, eight-photo gallery, legacy links, individual expiration overrides, three palettes, adaptive text contrast and cleanup.');
+  console.log('PASS: encryption, high-resolution eight-photo gallery, occasion palettes, continuous slideshows, floating music, legacy shares, expiry and cleanup.');
 })().catch(e=>{console.error(e);process.exitCode=1});

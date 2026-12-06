@@ -4,8 +4,6 @@ import { Cloud, Flower2, Gift, Heart, Moon, Sparkles, Star, type LucideProps } f
 import type { ComponentType } from "react";
 import type { SharedAppearance } from "@/types/settings";
 
-// Lucide doesn't export a Butterfly icon in the version used by Dearplume.
-// Render our own small outline SVG so the saved "butterfly" setting keeps working.
 function ButterflyIcon({ size = 24, strokeWidth = 2, ...props }: LucideProps) {
   return (
     <svg
@@ -38,24 +36,48 @@ export const DECORATIONS: Record<SharedAppearance["flyingIcon"], ComponentType<L
   butterfly: ButterflyIcon,
 };
 
+const POSITIONS = [
+  { left: 6, top: 10, anim: "float-drift-a" },
+  { left: 20, top: 24, anim: "float-drift-b" },
+  { left: 34, top: 6, anim: "float-drift-c" },
+  { left: 47, top: 16, anim: "float-drift-a" },
+  { left: 58, top: 31, anim: "float-drift-b" },
+  { left: 74, top: 12, anim: "float-drift-c" },
+  { left: 87, top: 24, anim: "float-drift-a" },
+  { left: 12, top: 47, anim: "float-drift-b" },
+  { left: 27, top: 61, anim: "float-drift-c" },
+  { left: 44, top: 49, anim: "float-drift-a" },
+  { left: 61, top: 56, anim: "float-drift-b" },
+  { left: 79, top: 44, anim: "float-drift-c" },
+  { left: 90, top: 58, anim: "float-drift-a" },
+  { left: 8, top: 78, anim: "float-drift-b" },
+  { left: 23, top: 88, anim: "float-drift-c" },
+  { left: 39, top: 76, anim: "float-drift-a" },
+  { left: 55, top: 86, anim: "float-drift-b" },
+  { left: 71, top: 78, anim: "float-drift-c" },
+  { left: 85, top: 89, anim: "float-drift-a" },
+  { left: 95, top: 72, anim: "float-drift-b" },
+];
+
 export default function FlyingBackground({ appearance }: { appearance: SharedAppearance }) {
   const Decoration = DECORATIONS[appearance.flyingIcon] || Heart;
   return (
     <div className="flying-layer" aria-hidden="true">
-      {Array.from({ length: 16 }, (_, index) => (
+      {POSITIONS.map((item, index) => (
         <span
           key={index}
           className="flying-object"
           style={{
             color: appearance.flyingColor,
-            right: `${(index % 5) * 16 - 6}px`,
-            bottom: `${(index % 4) * 18 - 26}px`,
-            animationDuration: `${12 + (index % 6) * 2.5}s`,
-            animationDelay: `${-index * 2.8}s`,
-            opacity: 0.2 + (index % 3) * 0.1,
+            left: `${item.left}%`,
+            top: `${item.top}%`,
+            animationName: item.anim,
+            animationDuration: `${13 + (index % 7) * 2.2}s`,
+            animationDelay: `${-index * 1.8}s`,
+            opacity: 0.12 + (index % 4) * 0.08,
           }}
         >
-          <Decoration size={13 + (index % 4) * 8} strokeWidth={1.6} fill={appearance.flyingIcon === "heart" ? "currentColor" : "none"} />
+          <Decoration size={12 + (index % 5) * 7} strokeWidth={1.6} fill={appearance.flyingIcon === "heart" ? "currentColor" : "none"} />
         </span>
       ))}
     </div>
